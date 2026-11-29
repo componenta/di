@@ -84,7 +84,7 @@ final class ParameterTarget extends ParameterTargetScope
                 'array' => 'array',
                 default => null,
             }
-            : null;
+        : null;
         $this->allowsNull = $reflection->allowsNull();
         $this->hasDefault = $reflection->isDefaultValueAvailable();
         $this->variadic = $reflection->isVariadic();
