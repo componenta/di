@@ -4,9 +4,8 @@ declare(strict_types=1);
 
 namespace Componenta\DI\Definition;
 
-use Componenta\Reflection\CallableInspector;
-
 use function Componenta\DI\Internal\require_public_callable;
+use function Componenta\DI\Internal\snapshot_callable_slots;
 
 /**
  * Entry produced by a factory callable.
@@ -29,8 +28,7 @@ final readonly class FactoryDefinition implements DefinitionInterface
     {
         // The array branch defers callable validation until its slots are copied.
         if (is_array($value)) {
-            /** @var callable $detached The snapshot preserves shape; PHP validates the callable below. */
-            $detached = CallableInspector::snapshot($value);
+            $detached = snapshot_callable_slots($value);
             $this->value = require_public_callable($detached);
         } else {
             $this->value = $value;

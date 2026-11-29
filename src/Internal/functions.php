@@ -32,6 +32,20 @@ function is_public_callable(mixed $candidate, bool $deferAbstractDispatch = fals
 }
 
 /**
+ * Preserve the statically known array shape while detaching its slots.
+ * @internal
+ * @template T of array<array-key,mixed>
+ * @param T $value
+ * @return T
+ */
+function snapshot_callable_slots(array $value): array
+{
+    /** @var T $snapshot */
+    $snapshot = CallableInspector::snapshot($value);
+    return $snapshot;
+}
+
+/**
  * Validates the native callable parameter in application scope.
  * @internal
  * @return callable

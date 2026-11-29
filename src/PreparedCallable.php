@@ -5,9 +5,8 @@ declare(strict_types=1);
 namespace Componenta\DI;
 
 use Closure;
-use Componenta\Reflection\CallableInspector;
-
 use function Componenta\DI\Internal\require_public_callable;
+use function Componenta\DI\Internal\snapshot_callable_slots;
 
 /**
  * A native callable whose arguments have already been resolved.
@@ -31,8 +30,7 @@ final readonly class PreparedCallable
         // Native callable parameter validation can autoload before this body.
         // Accept arrays separately so their slots are captured before validation.
         if (is_array($callable)) {
-            /** @var callable $callable The snapshot preserves shape; PHP validates the callable below. */
-            $callable = CallableInspector::snapshot($callable);
+            $callable = snapshot_callable_slots($callable);
         }
         $this->callable = $callable instanceof Closure
             ? $callable

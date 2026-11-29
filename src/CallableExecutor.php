@@ -23,6 +23,7 @@ use Throwable;
 
 use function Componenta\DI\Internal\is_magic_closure_trampoline;
 use function Componenta\DI\Internal\is_qualified_method_pair;
+use function Componenta\DI\Internal\snapshot_callable_slots;
 use function Componenta\DI\Internal\try_capture_qualified_callable;
 
 /** DI-aware callable executor. */
@@ -55,8 +56,7 @@ final class CallableExecutor implements CallableExecutorInterface
                 $resolved = $resolver->resolve($source);
             }
             if (is_array($resolved)) {
-                /** @var callable $resolved The snapshot preserves the callable shape. */
-                $resolved = CallableInspector::snapshot($resolved);
+                $resolved = snapshot_callable_slots($resolved);
                 if (is_qualified_method_pair($resolved)) {
                     $qualified = $resolved;
                     $resolved = try_capture_qualified_callable($resolved, deferAbstractDispatch: false)
