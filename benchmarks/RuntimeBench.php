@@ -21,6 +21,8 @@ namespace Componenta\DI\Benchmarks\Runtime {
     use Componenta\Config\Config;
     use Componenta\Config\DependencyDefinitions;
     use Componenta\Config\Environment;
+    use Componenta\DI\Attribute\Composition\AttributeDefinitionRegistry;
+    use Componenta\DI\Attribute\Composition\AttributePlanBuilder;
     use Componenta\DI\Attribute\MapRequest;
     use Componenta\DI\Attribute\MapRequestPayload;
     use Componenta\DI\Attribute\SetUp;
@@ -28,6 +30,8 @@ namespace Componenta\DI\Benchmarks\Runtime {
     use Componenta\DI\Container;
     use Componenta\DI\ContainerFactory;
     use Componenta\DI\Exception\ResolutionException;
+    use Componenta\DI\Internal\AttributePlanAccess;
+    use Componenta\DI\Internal\Resolver\Parameter\ParameterTargetAccess;
     use Componenta\DI\ProxyFactory;
     use Componenta\DI\Resolver\Parameter\ArrayResolver;
     use Componenta\DI\Resolver\Parameter\ParameterResolutionContext;
@@ -254,6 +258,7 @@ namespace Componenta\DI\Benchmarks\Runtime {
     $method = [new MethodTarget(), 'execute'];
     $emptyClosure = static fn(): int => 1;
     $emptyMethod = [$method[0], 'empty'];
+    $container->set('benchmark.callable', $method);
 
     $cases = [
         'build/default' => [
@@ -286,6 +291,10 @@ namespace Componenta\DI\Benchmarks\Runtime {
             static fn(): mixed => $container->call($method),
             $iterations,
         ],
+        'call/service-pair' => [
+            static fn(): mixed => $container->call('benchmark.callable'),
+            $iterations,
+        ],
         'call/empty-closure' => [
             static fn(): mixed => $container->call($emptyClosure),
             $iterations,
@@ -295,6 +304,13 @@ namespace Componenta\DI\Benchmarks\Runtime {
             $iterations,
         ],
     ];
+
+    if (method_exists($container, 'resolve')) {
+        $cases['resolve/service-pair'] = [
+            static fn(): callable => $container->resolve('benchmark.callable'),
+            $iterations,
+        ];
+    }
 
     if (class_exists(ParameterTarget::class)) {
         $parameters = new \ReflectionMethod(WideTarget::class, 'execute')->getParameters();
@@ -313,6 +329,35 @@ namespace Componenta\DI\Benchmarks\Runtime {
             static fn(): bool => $scalarTarget->accepts(1),
             $iterations,
         ];
+        $cases['target/reject-scalar'] = [
+            static fn(): bool => $scalarTarget->accepts('1'),
+            $iterations,
+        ];
+        $floatTarget = new ParameterTarget(new \ReflectionParameter(static fn(float $value): float => $value, 0));
+        $nullableTarget = new ParameterTarget(new \ReflectionParameter(static fn(?string $value): ?string => $value, 0));
+        $mixedTarget = new ParameterTarget(new \ReflectionParameter(static fn(mixed $value): mixed => $value, 0));
+        $cases['target/accept-float'] = [
+            static fn(): bool => $floatTarget->accepts(1),
+            $iterations,
+        ];
+        $cases['target/accept-null'] = [
+            static fn(): bool => $nullableTarget->accepts(null),
+            $iterations,
+        ];
+        $cases['target/accept-mixed'] = [
+            static fn(): bool => $mixedTarget->accepts(1),
+            $iterations,
+        ];
+        if (class_exists(ParameterTargetAccess::class) && class_exists(AttributePlanAccess::class)) {
+            $registry = new AttributeDefinitionRegistry();
+            $registry->seal();
+            $attributePlans = AttributePlanAccess::plans(new AttributePlanBuilder($registry));
+            $declaration = ParameterTargetAccess::declaration($namedTarget);
+            $cases['attribute/owned-plan'] = [
+                static fn(): object => $declaration->attributePlan($attributePlans),
+                $iterations,
+            ];
+        }
         if (function_exists('Componenta\\DI\\Internal\\validate_parameter_resolution_result')) {
             $resolver = new ArrayResolver();
             $context = new ParameterResolutionContext();
