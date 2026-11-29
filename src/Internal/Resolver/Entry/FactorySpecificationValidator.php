@@ -8,10 +8,10 @@ use Closure;
 use Componenta\Config\ContainerValue;
 use Componenta\DI\Definition\FactoryDefinition;
 use Componenta\DI\Exception\InvalidConfigurationException;
-use Componenta\DI\Internal\CallableReflector;
 use Componenta\DI\LazyServiceFactoryInterface;
+use Componenta\Reflection\CallableInspector;
+use Componenta\Reflection\Reflection;
 use Componenta\Reflection\ReflectionType;
-use Error;
 use InvalidArgumentException;
 use ReflectionClass;
 use ReflectionFunction;
@@ -20,7 +20,6 @@ use ReflectionMethod;
 use ReflectionParameter;
 use WeakMap;
 
-use function Componenta\DI\Internal\is_abstract_static_dispatch_error;
 use function Componenta\DI\Internal\is_entry_class_eligible;
 use function Componenta\DI\Internal\is_magic_closure_trampoline;
 
@@ -50,15 +49,10 @@ final class FactorySpecificationValidator
         if (is_string($factory) && $factory !== '') {
             return;
         }
-        try {
-            if (is_callable($factory)) {
-                self::assertResolvedCallable($id, $factory);
-                return;
-            }
-        } catch (Error $error) {
-            if (!is_abstract_static_dispatch_error($error, __FILE__)) {
-                throw $error;
-            }
+        $selected = CallableInspector::tryInspect($factory);
+        if ($selected !== null) {
+            self::assertResolvedCallable($id, $selected);
+            return;
         }
         if (self::isDeferredCallable($factory)) {
             return;
@@ -81,11 +75,13 @@ final class FactorySpecificationValidator
             if ($factory[0] instanceof Closure && strcasecmp($factory[1], '__invoke') === 0) {
                 $factory = $factory[0];
             } elseif (str_contains($factory[1], '::')) {
-                $factory = Closure::fromCallable($factory);
+                $factory = CallableInspector::tryCapture($factory, deferAbstractDispatch: false)
+                    ?? throw new InvalidConfigurationException(sprintf('Factory "%s" has an invalid callable route.', $id));
             }
         } elseif (is_string($factory) && substr_count($factory, '::') > 1) {
             // PHP permits class aliases that contain the method separator.
-            $factory = Closure::fromCallable($factory);
+            $factory = CallableInspector::tryCapture($factory, deferAbstractDispatch: false)
+                    ?? throw new InvalidConfigurationException(sprintf('Factory "%s" has an invalid callable route.', $id));
         }
 
         if ($factory instanceof Closure) {
@@ -100,7 +96,7 @@ final class FactorySpecificationValidator
             return;
         }
 
-        $reflection = CallableReflector::reflect($factory);
+        $reflection = Reflection::tryCallable($factory, cached: false);
         if ($reflection === null) {
             return;
         }

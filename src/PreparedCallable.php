@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Componenta\DI;
 
 use Closure;
+use Componenta\Reflection\CallableInspector;
 
 use function Componenta\DI\Internal\require_public_callable;
 
@@ -31,7 +32,7 @@ final readonly class PreparedCallable
         // Accept arrays separately so their slots are captured before validation.
         $this->callable = $callable instanceof Closure
             ? $callable
-            : require_public_callable(is_array($callable) ? self::snapshotCallable($callable) : $callable);
+            : require_public_callable(is_array($callable) ? CallableInspector::snapshot($callable) : $callable);
     }
 
     public function __invoke(mixed ...$arguments): mixed
@@ -39,22 +40,5 @@ final readonly class PreparedCallable
         return call_user_func_array($this->callable, $arguments);
     }
 
-    /**
-     * @template T of array<array-key,mixed>
-     * @param T $callable
-     * @return T
-     */
-    private static function snapshotCallable(array $callable): array
-    {
-        // Retain the validated route even when the caller later changes an
-        // array's reference slots. The callable object itself keeps its identity.
-        $snapshot = [];
-        foreach ($callable as $key => $value) {
-            $snapshot[$key] = $value;
-        }
-
-        /** @var T $snapshot */
-        return $snapshot;
-    }
 
 }

@@ -9,12 +9,13 @@ use Componenta\DI\Exception\ExceptionInterface;
 use Componenta\DI\Exception\InvalidCallableException;
 use Componenta\DI\Internal\CallableInvocationResolver;
 use Componenta\DI\Internal\CallableMagicInvocation;
-use Componenta\DI\Internal\CallableReflector;
 use Componenta\DI\Internal\ResolutionMetadata;
 use Componenta\DI\Internal\Resolver\Parameter\ParameterExecution;
 use Componenta\DI\Internal\Resolver\Parameter\ParameterExecutionAccess;
 use Componenta\DI\Internal\Resolver\Parameter\PreparedParameterPlan;
 use Componenta\DI\Resolver\Parameter\ParametersResolver;
+use Componenta\Reflection\CallableInspector;
+use Componenta\Reflection\Reflection;
 use LogicException;
 use ReflectionFunction;
 use ReflectionParameter;
@@ -44,7 +45,7 @@ final class CallableExecutor implements CallableExecutorInterface
     {
         $qualified = null;
         try {
-            $source = is_array($callable) ? self::snapshotCallable($callable) : $callable;
+            $source = is_array($callable) ? CallableInspector::snapshot($callable) : $callable;
             $resolver = $this->callableResolver;
             if ($resolver::class === CallableResolver::class
                 && (is_string($source) || (is_array($source) && is_qualified_method_pair($source)))
@@ -54,7 +55,7 @@ final class CallableExecutor implements CallableExecutorInterface
                 $resolved = $resolver->resolve($source);
             }
             if (is_array($resolved)) {
-                $resolved = self::snapshotCallable($resolved);
+                $resolved = CallableInspector::snapshot($resolved);
                 if (is_qualified_method_pair($resolved)) {
                     $qualified = $resolved;
                     $resolved = try_capture_qualified_callable($resolved, deferAbstractDispatch: false)
@@ -90,23 +91,6 @@ final class CallableExecutor implements CallableExecutorInterface
         }
     }
 
-    /**
-     * @template T of array<array-key,mixed>
-     * @param T $callable
-     * @return T
-     */
-    private static function snapshotCallable(array $callable): array
-    {
-        // Argument resolution may mutate caller-owned reference slots. Keep
-        // the callable used for reflection and invocation on the same route.
-        $snapshot = [];
-        foreach ($callable as $key => $value) {
-            $snapshot[$key] = $value;
-        }
-
-        /** @var T $snapshot */
-        return $snapshot;
-    }
 
     /**
      * @param array<string|int,mixed> $params
@@ -151,7 +135,7 @@ final class CallableExecutor implements CallableExecutorInterface
             unset($this->callablePlans[$key]);
         }
 
-        $reflection = CallableReflector::reflect($callable);
+        $reflection = Reflection::tryCallable($callable, cached: false);
         if ($reflection === null) {
             // Magic-dispatched names can vary on every call and have no signature to cache.
             return ResolutionMetadata::publicParameters($params);

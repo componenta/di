@@ -7,6 +7,7 @@ namespace Componenta\DI;
 use Componenta\DI\Exception\ExceptionInterface;
 use Componenta\DI\Exception\InvalidCallableException;
 use Componenta\DI\Internal\AvailableEntryLookup;
+use Componenta\Reflection\CallableInspector;
 use Psr\Container\ContainerInterface;
 use Throwable;
 
@@ -40,7 +41,7 @@ class CallableResolver implements CallableResolverInterface
             }
 
             if (is_array($callable)) {
-                $callable = self::snapshotCallable($callable);
+                $callable = CallableInspector::snapshot($callable);
                 return is_public_callable($callable, deferAbstractDispatch: true) ? $callable : $this->resolveArray($callable);
             }
 
@@ -70,7 +71,7 @@ class CallableResolver implements CallableResolverInterface
             if (is_string($callable)) {
                 $resolved = $this->selectString($callable, true, $qualified);
             } else {
-                $callable = self::snapshotCallable($callable);
+                $callable = CallableInspector::snapshot($callable);
                 $resolved = self::validateCandidate($callable, true, $qualified, deferAbstractDispatch: true)
                     ?? $this->selectArray($callable, true, $qualified);
             }
@@ -97,7 +98,7 @@ class CallableResolver implements CallableResolverInterface
         if (AvailableEntryLookup::has($this->container, $callable)) {
             $entry = AvailableEntryLookup::get($this->container, $callable);
             if (is_array($entry)) {
-                $entry = self::snapshotCallable($entry);
+                $entry = CallableInspector::snapshot($entry);
             }
             return self::validateCandidate($entry, $capture, $qualified)
                 ?? throw InvalidCallableException::forNonInvokable($callable);
@@ -260,20 +261,6 @@ class CallableResolver implements CallableResolverInterface
         return class_exists($name) || interface_exists($name) || class_exists($name, false);
     }
 
-    /**
-     * @param array<array-key,mixed> $callable
-     * @return array<array-key,mixed>
-     */
-    private static function snapshotCallable(array $callable): array
-    {
-        // Validation may autoload application code that changes referenced
-        // slots. Keep the selected route through validation and return.
-        $snapshot = [];
-        foreach ($callable as $key => $value) {
-            $snapshot[$key] = $value;
-        }
-        return $snapshot;
-    }
 
     private function isStaticMethod(string $class, string $method): bool
     {

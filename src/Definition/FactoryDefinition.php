@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Componenta\DI\Definition;
 
+use Componenta\Reflection\CallableInspector;
+
 use function Componenta\DI\Internal\require_public_callable;
 
 /**
@@ -27,7 +29,7 @@ final readonly class FactoryDefinition implements DefinitionInterface
     {
         // The array branch defers callable validation until its slots are copied.
         $this->value = is_array($value)
-            ? require_public_callable(array_map(static fn(mixed $slot): mixed => $slot, $value))
+            ? require_public_callable(CallableInspector::snapshot($value))
             : $value;
     }
 }
