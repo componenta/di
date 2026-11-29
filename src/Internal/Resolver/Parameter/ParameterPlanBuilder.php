@@ -27,6 +27,7 @@ final class ParameterPlanBuilder
     /** @var WeakMap<ParameterTarget,list<string>>|null */
     private ?WeakMap $pendingAttributes = null;
 
+    private ?PreparedParameterPlan $emptyPlan = null;
     private int $attributeRevision = -1;
     private int $attributeCacheRevision = -1;
     private readonly object $owner;
@@ -45,6 +46,14 @@ final class ParameterPlanBuilder
     {
         $this->synchronizeRevision();
         $revision = $this->revision;
+        if ($targets === [] && $this->chain->isSealed) {
+            // Empty plans contain no declarations or invocation state. Reuse
+            // only within the sealed owner and the synchronized revision.
+            if ($this->emptyPlan?->resolverRevision === $revision) {
+                return $this->emptyPlan;
+            }
+            return $this->emptyPlan = new PreparedParameterPlan([], $revision, $this->owner, false);
+        }
         $selected = [];
         $requiresFreshValidation = false;
         foreach ($targets as $target) {

@@ -199,3 +199,30 @@ test('prepared parameter plans keep their owner private and are accepted only by
             ->toThrow(InvalidConfigurationException::class, 'Prepared parameter plan belongs to another resolver pipeline.');
     }
 });
+
+test('empty plans remain isolated by owner and synchronized registry revision', function (): void {
+    $registry = new AttributeDefinitionRegistry();
+    $plans = new AttributePlanBuilder($registry);
+    $pipeline = new ParametersResolver($plans);
+    $other = new ParametersResolver($plans);
+    $pipeline->seal();
+    $other->seal();
+    $execution = ParameterExecutionAccess::for($pipeline);
+    $foreign = ParameterExecutionAccess::for($other)->prepare([]);
+    $first = $execution->prepare([]);
+    expect($execution->prepare([]))->toBe($first)
+        ->and($first->sourceCandidates())->toBe([])
+        ->and($execution->isCurrentPlan($first))->toBeTrue()
+        ->and($execution->resolvePrepared($first))->toBe([])
+        ->and($execution->isCurrentPlan($foreign))->toBeFalse()
+        ->and(fn() => $execution->resolvePrepared($foreign))->toThrow(InvalidConfigurationException::class);
+
+    $registry->register(new AttributeDefinition(Env::class));
+    expect($execution->isCurrentPlan($first))->toBeFalse();
+    $updated = $execution->prepare([]);
+    expect($updated)->not->toBe($first)
+        ->and($updated->resolverRevision)->toBeGreaterThan($first->resolverRevision)
+        ->and($execution->prepare([]))->toBe($updated)
+        ->and($execution->resolvePrepared($first))->toBe([])
+        ->and($execution->resolvePrepared($updated))->toBe([]);
+});
