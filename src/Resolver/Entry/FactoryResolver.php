@@ -32,6 +32,7 @@ use ReflectionReference;
 use Throwable;
 
 use function Componenta\DI\Internal\is_public_callable;
+use function Componenta\DI\Internal\snapshot_callable_slots;
 
 /** Validates and executes factory definitions without owning registrations. */
 final class FactoryResolver implements DefinitionResolverInterface
@@ -249,11 +250,7 @@ final class FactoryResolver implements DefinitionResolverInterface
             if (is_array($factory)) {
                 // A service can return caller-owned routing references. Capture
                 // this invocation before validation can autoload application code.
-                $snapshot = [];
-                foreach ($factory as $key => $value) {
-                    $snapshot[$key] = $value;
-                }
-                $factory = $snapshot;
+                $factory = snapshot_callable_slots($factory);
             }
         } elseif (is_array($factory)
             && !$this->isNativeFactory($factory)
@@ -264,7 +261,7 @@ final class FactoryResolver implements DefinitionResolverInterface
             $factory[0] = AvailableEntryLookup::get($this->container, $factory[0]);
         }
 
-        if (!$factory instanceof LazyServiceFactoryInterface && !is_callable($factory)) {
+        if (!$factory instanceof LazyServiceFactoryInterface && !is_public_callable($factory)) {
             throw new InvalidConfigurationException(sprintf(
                 'Factory service for "%s" resolved to unsupported %s.',
                 $id,
@@ -300,11 +297,7 @@ final class FactoryResolver implements DefinitionResolverInterface
         if (is_array($factory)) {
             // Readonly arrays can still contain caller-owned references. Snapshot
             // routing slots while preserving the factory object's business state.
-            $snapshot = [];
-            foreach ($factory as $key => $value) {
-                $snapshot[$key] = $value;
-            }
-            $factory = $snapshot;
+            $factory = snapshot_callable_slots($factory);
         }
         $validateResolved = is_string($factory) || !$this->isNativeFactory($factory);
         FactorySpecificationValidator::assertValid($id, $factory);

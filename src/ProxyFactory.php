@@ -6,9 +6,11 @@ namespace Componenta\DI;
 
 use Componenta\DI\Exception\ExceptionInterface;
 use Componenta\DI\Exception\ResolutionException;
+use Componenta\Reflection\CallableInspector;
 use ReflectionClass;
 use stdClass;
 use Throwable;
+use TypeError;
 
 /** Default {@see ProxyFactoryInterface} implementation backed by PHP native lazy objects. */
 final readonly class ProxyFactory implements ProxyFactoryInterface
@@ -19,13 +21,17 @@ final readonly class ProxyFactory implements ProxyFactoryInterface
      * @param callable(T): void $initializer
      * @return T
      */
-    public function makeLazy(string $class, callable $initializer): object
+    public function makeLazy(string $class, callable|array $initializer): object
     {
+        // Keep validation outside the allocation exception boundary, as for
+        // PHP's callable parameter. Own array slots before it can autoload.
+        if (is_array($initializer)) {
+            /** @var (callable(T): void)|null $selected */
+            $selected = CallableInspector::tryInspect($initializer, deferAbstractDispatch: false);
+            $initializer = $selected ?? throw new TypeError('Lazy initializer must be a valid PHP callable.');
+        }
+
         try {
-            // Keep the supplied receiver and method through target autoloading.
-            if (is_array($initializer)) {
-                $initializer = array_map(static fn(mixed $slot): mixed => $slot, $initializer);
-            }
             /** @var ReflectionClass<T> $reflection */
             $reflection = new ReflectionClass($class);
             $this->assertSupportsLazyState($reflection, 'lazy ghost');
@@ -43,12 +49,15 @@ final readonly class ProxyFactory implements ProxyFactoryInterface
      * @param callable(TProxy): object $factory
      * @return TProxy
      */
-    public function makeProxy(string $class, callable $factory): object
+    public function makeProxy(string $class, callable|array $factory): object
     {
+        if (is_array($factory)) {
+            /** @var (callable(TProxy): object)|null $selected */
+            $selected = CallableInspector::tryInspect($factory, deferAbstractDispatch: false);
+            $factory = $selected ?? throw new TypeError('Proxy factory must be a valid PHP callable.');
+        }
+
         try {
-            if (is_array($factory)) {
-                $factory = array_map(static fn(mixed $slot): mixed => $slot, $factory);
-            }
             $reflection = new ReflectionClass($class);
             $this->assertSupportsLazyState($reflection, 'virtual proxy');
             // @phpstan-ignore argument.type (PHP accepts compatible parent backing objects.)
