@@ -270,3 +270,19 @@ test('callable services release replaced reference owners before the native look
         spl_autoload_unregister($loader);
     }
 })->with(['resolve' => false, 'invoke' => true]);
+
+test('resolving a callable service preserves pair order and detaches both slots from later service changes', function (bool $reversed): void {
+    $owner = StaticTarget::class;
+    $method = 'first';
+    $specification = $reversed ? [1 => &$method, 0 => &$owner] : [&$owner, &$method];
+    $container = (new ContainerBuilder())->addService('detached-callable', $specification)->build();
+
+    $resolved = $container->resolve('detached-callable');
+    expect($resolved)->toBe($reversed ? [1 => 'first', 0 => StaticTarget::class] : [StaticTarget::class, 'first']);
+    $owner = ReplacementStaticTarget::class;
+    $method = 'alternate';
+
+    expect($resolved())->toBe('first')
+        ->and(($container->resolve('detached-callable'))())->toBe('replacement:alternate')
+        ->and($container->call('detached-callable'))->toBe('replacement:alternate');
+})->with(['ordered' => false, 'reversed' => true]);

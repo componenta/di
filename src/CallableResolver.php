@@ -100,7 +100,11 @@ class CallableResolver implements CallableResolverInterface
             if (is_array($entry)) {
                 $entry = CallableInspector::snapshot($entry);
             }
-            return self::validateCandidate($entry, $capture, $qualified)
+            // Resolution alone does not capture qualified methods. Keep the
+            // detached service entry and use the same native inspection directly.
+            return ($capture
+                ? self::validateCandidate($entry, true, $qualified)
+                : CallableInspector::tryInspect($entry, deferAbstractDispatch: false))
                 ?? throw InvalidCallableException::forNonInvokable($callable);
         }
 
