@@ -270,3 +270,29 @@ test('qualified magic binding errors propagate after one diagnostic', function (
         restore_error_handler();
     }
 });
+
+test('qualified callable services keep their selected receiver during diagnostic reference mutation', function (bool $reversed): void {
+    $original = new ChildHandler();
+    $owner = $original;
+    $method = ParentHandler::class . '::shadowed';
+    $pair = $reversed ? [1 => &$method, 0 => &$owner] : [&$owner, &$method];
+    $container = new ContainerBuilder()->addService('selected.qualified', $pair)->build();
+    $diagnostics = [];
+    set_error_handler(static function (int $severity) use (&$owner, &$method, &$diagnostics): bool {
+        $diagnostics[] = $severity;
+        $owner = new AlternateHandler();
+        $method = 'shadowed';
+        return true;
+    });
+    try {
+        expect($container->call('selected.qualified', ['named' => 'value']))
+            ->toBe(['parent static', ChildHandler::class, 'shadowed', ['named' => 'value']])
+            ->and($diagnostics)->toBe([E_DEPRECATED])
+            ->and($owner)->toBeInstanceOf(AlternateHandler::class)
+            ->and($method)->toBe('shadowed')
+            ->and($container->call('selected.qualified', ['named' => 'again']))->toBe('concrete:again')
+            ->and($diagnostics)->toBe([E_DEPRECATED]);
+    } finally {
+        restore_error_handler();
+    }
+})->with(['ordered' => false, 'reversed' => true]);
