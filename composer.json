@@ -78,6 +78,11 @@
     },
     "scripts": {
         "test": "pest",
+        "test-order": [
+            "@php vendor/bin/pest --order-by=random --random-order-seed=17",
+            "@php vendor/bin/pest --order-by=random --random-order-seed=101",
+            "@php vendor/bin/pest --order-by=random --random-order-seed=2026"
+        ],
         "test-platform": "@php -n tests/php85-platform.php",
         "test-coverage": "@php -d memory_limit=4G vendor/bin/pest --coverage --min=80",
         "test-mutation": [

@@ -1,0 +1,45 @@
+name: Test quality
+
+on:
+  push:
+    branches: [main, 'refactor/unified-reflection', 'refactor/unified-reflection-performance']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  order-and-regressions:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: componenta/reflection
+          ref: a6487865c59b041491992c9c55ca9cccf1fda804
+          path: .reflection-candidate
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.5.13'
+          extensions: fileinfo, pdo_sqlite
+          coverage: none
+          tools: composer:v2
+      - name: Install candidate dependencies
+        shell: bash
+        run: |
+          composer config repositories.reflection-candidate '{"type":"path","url":".reflection-candidate","options":{"symlink":false,"versions":{"componenta/reflection":"3.1.0"}}}'
+          composer update --no-interaction --prefer-dist --no-progress
+      - run: composer test-order
+      - name: Verify targeted red-green controls
+        if: runner.os == 'Linux'
+        run: python3 tools/verify_contract_mutants.py
