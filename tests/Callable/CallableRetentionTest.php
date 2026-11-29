@@ -126,3 +126,38 @@ test('native magic static dispatch is preserved for inaccessible static methods'
     expect($container->call(AuditStaticMagicCallable::class . '::hidden', [0 => 'value']))
         ->toBe('hidden:value');
 });
+
+final readonly class AuditWorkerCallable
+{
+    public function __construct(private object $payload) {}
+
+    public function execute(AuditCallableDependency $_dependency): object
+    {
+        return $this->payload;
+    }
+}
+
+test('a warm callable executor releases request-local captures and receivers across repeated batches', function (): void {
+    $container = (new ContainerBuilder())->build();
+
+    for ($batch = 0; $batch < 8; ++$batch) {
+        $references = [];
+        for ($index = 0; $index < 32; ++$index) {
+            $payload = new \stdClass();
+            $closure = auditClosureWithCapture($payload);
+            $receiver = new AuditWorkerCallable($payload);
+            $references[] = WeakReference::create($payload);
+            $references[] = WeakReference::create($closure);
+            $references[] = WeakReference::create($receiver);
+
+            expect($container->call($index % 2 === 0 ? $closure : [$closure, '__invoke']))->toBe($payload)
+                ->and($container->call([$receiver, 'execute']))->toBe($payload);
+            unset($receiver, $closure, $payload);
+        }
+
+        gc_collect_cycles();
+        foreach ($references as $reference) {
+            expect($reference->get())->toBeNull();
+        }
+    }
+});
