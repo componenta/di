@@ -35,6 +35,7 @@ use Componenta\DI\Attribute\RequestDataSource;
 use Componenta\DI\Attribute\ServerParam;
 use Componenta\DI\Attribute\UploadedFile;
 use Componenta\DI\Exception\RequestParameterSourceConflictException;
+use Componenta\DI\Exception\ResolutionException;
 use Componenta\DI\Tests\Support\ContainerBuilder;
 use Componenta\Validation\ContextInterface;
 use Componenta\Validation\Error\ErrorMessageCollectorInterface;
@@ -228,7 +229,11 @@ test('warmed request extractor plans preserve every current source and authorita
     }
     $errors = [];
     foreach ($containers as $container) {
-        $errors[] = failure(fn() => $container->call([$consumer, 'extract']));
+        $error = failure(fn() => $container->call([$consumer, 'extract']));
+        expect($error[0])->toBe(ResolutionException::class)
+            ->and($error[1])->toContain('PSR-7 request is required for #[CurrentRequest]')
+            ->and($error[2])->toBeNull();
+        $errors[] = $error;
     }
     expect($errors[0])->toBe($errors[1]);
 });
@@ -282,7 +287,10 @@ test('warmed mapping plans read current provider bindings and validate raw data 
         }
         $replacement->reject = true;
         $error = failure(fn() => $container->call([$consumer, 'cast'], $provided));
-        expect($consumer->calls)->toBe(2)
+        expect($error[0])->toBe(ResolutionException::class)
+            ->and($error[1])->toContain('Rejected current request.')
+            ->and($error[2])->toBe(\RuntimeException::class)
+            ->and($consumer->calls)->toBe(2)
             ->and($first->seen)->toBe(['raw'])
             ->and($second->seen)->toBe(['raw'])
             ->and($validation->seen)->toBe([['value' => 'raw']])
