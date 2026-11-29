@@ -11,6 +11,7 @@ use Componenta\DI\Resolver\TypeHints;
 use ReflectionClass;
 use ReflectionFunctionAbstract;
 use ReflectionMethod;
+use ReflectionNamedType;
 use ReflectionParameter;
 use ReflectionType;
 use WeakReference;
@@ -67,7 +68,8 @@ final class ParameterTarget extends ParameterTargetScope
         $this->type = $reflection->getType();
         $this->declaringClass = $reflection->getDeclaringClass();
         $this->typeNames = TypeHints::classNames($this->type, $this->declaringClass);
-        $this->className = TypeHints::classOf($this->type, $this->declaringClass);
+        // classNames() already resolved a native named type in this scope.
+        $this->className = $this->type instanceof ReflectionNamedType ? ($this->typeNames[0] ?? null) : null;
         $this->allowsNull = $reflection->allowsNull();
         $this->hasDefault = $reflection->isDefaultValueAvailable();
         $this->variadic = $reflection->isVariadic();
@@ -78,7 +80,7 @@ final class ParameterTarget extends ParameterTargetScope
         $closure = is_closure_reflector($function);
         $canCacheClassification = $native && !$closure;
         $closureMethodSource = $closure && $function instanceof ReflectionMethod ? WeakReference::create($source) : null;
-        $this->declaringContext = self::declaringContext($reflection, $function);
+        $this->declaringContext = self::declaringContext($this->declaringClass, $function);
         parent::__construct(new ParameterDeclaration(
             $reflection,
             $native ? null : $source,
@@ -187,13 +189,13 @@ final class ParameterTarget extends ParameterTargetScope
         return $this->unionCandidates ??= TypeHints::simpleUnionClassNames($this->type, $this->declaringClass);
     }
 
-    private static function declaringContext(ReflectionParameter $parameter, ReflectionFunctionAbstract $function): string
+    /** @param ReflectionClass<object>|null $class */
+    private static function declaringContext(?ReflectionClass $class, ReflectionFunctionAbstract $function): string
     {
         if ($function->isClosure()) {
             return 'Closure';
         }
 
-        $class = $parameter->getDeclaringClass();
         return $class === null
             ? sprintf('%s()', $function->getName())
             : sprintf('%s::%s()', $class->getName(), $function->getName());

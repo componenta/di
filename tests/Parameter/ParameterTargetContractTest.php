@@ -59,3 +59,41 @@ test('missing attributes remain absent even when a different attribute is presen
         ->and($target->declaringContext)->toBe('Closure')
         ->and($target->firstAttribute(OtherTargetLabel::class))->toBeInstanceOf(OtherTargetLabel::class);
 });
+
+interface WideTargetLeft {}
+interface WideTargetRight {}
+
+class WideTargetParent {}
+
+final class WideTarget extends WideTargetParent
+{
+    public function read(
+        self $self,
+        ?parent $parent,
+        WideTargetLeft|WideTargetRight $union,
+        WideTargetLeft&WideTargetRight $intersection,
+        int $scalar,
+        mixed $anything,
+    ): void {}
+}
+
+test('native wide parameter targets preserve scoped class and composite type metadata', function (): void {
+    $method = new \ReflectionMethod(WideTarget::class, 'read');
+    $targets = array_map(static fn(ReflectionParameter $parameter): ParameterTarget => new ParameterTarget($parameter), $method->getParameters());
+    expect($targets[0]->typeNames)->toBe([WideTarget::class])
+        ->and($targets[0]->className)->toBe(WideTarget::class)
+        ->and($targets[1]->typeNames)->toBe([WideTargetParent::class])
+        ->and($targets[1]->className)->toBe(WideTargetParent::class)
+        ->and($targets[1]->allowsNull)->toBeTrue()
+        ->and($targets[2]->typeNames)->toBe([WideTargetLeft::class, WideTargetRight::class])
+        ->and($targets[2]->className)->toBeNull()
+        ->and($targets[3]->typeNames)->toBe([WideTargetLeft::class, WideTargetRight::class])
+        ->and($targets[3]->className)->toBeNull()
+        ->and($targets[4]->typeNames)->toBe([])
+        ->and($targets[4]->className)->toBeNull()
+        ->and($targets[5]->className)->toBeNull();
+    foreach ($targets as $target) {
+        expect($target->declaringContext)->toBe(WideTarget::class . '::read()')
+            ->and($target->reflection->getPosition())->toBe($target->position);
+    }
+});
