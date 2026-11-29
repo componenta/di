@@ -28,8 +28,12 @@ final readonly class FactoryDefinition implements DefinitionInterface
     public function __construct(callable|array $value)
     {
         // The array branch defers callable validation until its slots are copied.
-        $this->value = is_array($value)
-            ? require_public_callable(CallableInspector::snapshot($value))
-            : $value;
+        if (is_array($value)) {
+            /** @var callable $detached The snapshot preserves shape; PHP validates the callable below. */
+            $detached = CallableInspector::snapshot($value);
+            $this->value = require_public_callable($detached);
+        } else {
+            $this->value = $value;
+        }
     }
 }

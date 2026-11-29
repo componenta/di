@@ -19,6 +19,7 @@ use ReflectionFunctionAbstract;
 use ReflectionMethod;
 use ReflectionParameter;
 use ReflectionProperty;
+use Throwable;
 
 /**
  * DI's probe preserves its strict-by-default abstract-dispatch policy.
@@ -60,6 +61,18 @@ function is_qualified_method_pair(array $candidate): bool
 function try_capture_qualified_callable(array $candidate, bool $deferAbstractDispatch): ?Closure
 {
     return CallableInspector::tryCapture($candidate, $deferAbstractDispatch);
+}
+
+/** @internal */
+function is_native_callable_capture_error(Throwable $error, string $source, int $line): bool
+{
+    $origin = $error->getTrace()[0] ?? [];
+    return $error->getFile() === $source
+        && $error->getLine() === $line
+        && ($origin['class'] ?? null) === Closure::class
+        && ($origin['function'] ?? null) === 'fromCallable'
+        && ($origin['file'] ?? null) === $source
+        && ($origin['line'] ?? null) === $line;
 }
 
 /** @internal */

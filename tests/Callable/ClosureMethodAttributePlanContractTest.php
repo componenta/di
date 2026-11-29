@@ -205,6 +205,9 @@ test('a captured method declaration needs the original closure at publication bo
     };
     $scoped = Closure::bind($withParameter, null, LabelledMethod::class);
     $source = new \ReflectionFunction($scoped)->getParameters()[0]->getDeclaringFunction();
+    if (!$source instanceof ReflectionMethod) {
+        throw new LogicException('Expected a captured method declaration.');
+    }
     expect($source)->toBeInstanceOf(ReflectionMethod::class)
         ->and($source->isClosure())->toBeTrue();
     $registry = new AttributeDefinitionRegistry();

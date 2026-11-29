@@ -30,9 +30,13 @@ final readonly class PreparedCallable
     {
         // Native callable parameter validation can autoload before this body.
         // Accept arrays separately so their slots are captured before validation.
+        if (is_array($callable)) {
+            /** @var callable $callable The snapshot preserves shape; PHP validates the callable below. */
+            $callable = CallableInspector::snapshot($callable);
+        }
         $this->callable = $callable instanceof Closure
             ? $callable
-            : require_public_callable(is_array($callable) ? CallableInspector::snapshot($callable) : $callable);
+            : require_public_callable($callable);
     }
 
     public function __invoke(mixed ...$arguments): mixed

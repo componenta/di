@@ -8,9 +8,11 @@ use Closure;
 use Componenta\DI\Exception\ExceptionInterface;
 use Componenta\DI\Exception\InvalidCallableException;
 use Componenta\DI\Internal\CallableMagicInvocation;
-use Componenta\Reflection\CallableInspector;
 use ReflectionReference;
 use Throwable;
+use TypeError;
+
+use function Componenta\DI\Internal\is_native_callable_capture_error;
 
 /**
  * Thin callable-invocation wrapper.
@@ -42,14 +44,27 @@ final class CallableInvoker implements CallableInvokerInterface
             return call_user_func_array($callable, $params);
         }
 
+        // Shape validation does not resolve names or invoke autoloaders.
+        if (!is_callable($callable, syntax_only: true)) {
+            throw InvalidCallableException::forValue($callable);
+        }
+
         try {
-            // Capture in application scope once, before argument binding.
-            $resolved = CallableInspector::tryCapture($callable, deferAbstractDispatch: false)
-                ?? throw InvalidCallableException::forValue($callable);
+            // Capture once: validation can change referenced callable slots.
+            // Keep the native call immediately after its recorded source line.
+            $captureLine = __LINE__ + 1;
+            $resolved = Closure::fromCallable($callable);
         } catch (ExceptionInterface $e) {
             throw $e;
         } catch (Throwable $e) {
-            throw InvalidCallableException::forValue($callable, $e);
+            $nativeFailure = $e instanceof TypeError && is_native_callable_capture_error($e, __FILE__, $captureLine);
+            // PHP's conversion error wraps an existing autoload/diagnostic error.
+            // Remove only this call's native layer, preserving any original cause.
+            $cause = $nativeFailure ? $e->getPrevious() : $e;
+            if ($cause instanceof ExceptionInterface) {
+                throw $cause;
+            }
+            throw InvalidCallableException::forValue($callable, $cause);
         }
 
         if ($params !== [] && (is_array($callable) || (is_string($callable) && str_contains($callable, '::')))) {

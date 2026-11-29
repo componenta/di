@@ -24,7 +24,6 @@ use Componenta\DI\ProxyFactoryInterface;
 use Componenta\DI\Resolver\Parameter\AutowireByTypeResolver;
 use Componenta\DI\Resolver\Parameter\ParameterResolutionContext;
 use Componenta\DI\Resolver\Target\ParameterTargetFactory;
-use Error;
 use Psr\Container\ContainerInterface;
 use ReflectionClass;
 use ReflectionMethod;
@@ -32,7 +31,7 @@ use ReflectionParameter;
 use ReflectionReference;
 use Throwable;
 
-use function Componenta\DI\Internal\is_abstract_static_dispatch_error;
+use function Componenta\DI\Internal\is_public_callable;
 
 /** Validates and executes factory definitions without owning registrations. */
 final class FactoryResolver implements DefinitionResolverInterface
@@ -314,14 +313,7 @@ final class FactoryResolver implements DefinitionResolverInterface
 
     private function isNativeFactory(mixed $factory): bool
     {
-        try {
-            return is_callable($factory);
-        } catch (Error $error) {
-            if (!is_abstract_static_dispatch_error($error, __FILE__)) {
-                throw $error;
-            }
-            return false;
-        }
+        return is_public_callable($factory, deferAbstractDispatch: true);
     }
 
     public function supportsDefinition(DefinitionInterface $definition): bool

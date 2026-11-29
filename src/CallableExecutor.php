@@ -55,6 +55,7 @@ final class CallableExecutor implements CallableExecutorInterface
                 $resolved = $resolver->resolve($source);
             }
             if (is_array($resolved)) {
+                /** @var callable $resolved The snapshot preserves the callable shape. */
                 $resolved = CallableInspector::snapshot($resolved);
                 if (is_qualified_method_pair($resolved)) {
                     $qualified = $resolved;

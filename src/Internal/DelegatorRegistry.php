@@ -9,7 +9,6 @@ use Componenta\DI\CallableResolver;
 use Componenta\DI\CallableResolverInterface;
 use Componenta\DI\Exception\DelegatorException;
 use Componenta\DI\Exception\ExceptionInterface;
-use Error;
 use Psr\Container\ContainerInterface;
 use Throwable;
 
@@ -388,13 +387,6 @@ final class DelegatorRegistry
     /** @phpstan-assert-if-true callable $specification */
     private static function isNativeCallable(mixed $specification): bool
     {
-        try {
-            return is_callable($specification);
-        } catch (Error $error) {
-            if (!is_abstract_static_dispatch_error($error, __FILE__)) {
-                throw $error;
-            }
-            return false;
-        }
+        return is_public_callable($specification, deferAbstractDispatch: true);
     }
 }
