@@ -27,7 +27,7 @@ use function Componenta\DI\Internal\try_capture_qualified_callable;
 class Owner
 {
     public string $value = 'value';
-    private string $secret = 'secret';
+    public string $secret = 'secret';
 
     public static function factory(ContainerValue $container, array $parameters): object
     {
@@ -37,6 +37,11 @@ class Owner
     public static function incompatible(string $value, array $parameters): object
     {
         return new stdClass();
+    }
+
+    public static function scope(): string
+    {
+        return static::class;
     }
 
     public function instance(): string
@@ -53,6 +58,7 @@ class Owner
 final class Child extends Owner {}
 final class Other {}
 
+/** @extends ReflectionClass<object> */
 final class DerivedClass extends ReflectionClass
 {
     public function getName(): string
@@ -68,6 +74,7 @@ final class DerivedProperty extends ReflectionProperty
         throw new LogicException('Native declaration selection must bypass this method.');
     }
 
+    /** @return ReflectionClass<object> */
     public function getDeclaringClass(): ReflectionClass
     {
         throw new LogicException('Native declaration selection must bypass this method.');
@@ -93,7 +100,7 @@ test('DI snapshot boundaries retain borrowed metadata and publish native declara
 
 test('DI method snapshots keep static lookup scope without changing private or instance declaration ownership', function (): void {
     $lookup = new ReflectionClass(Child::class);
-    $static = new ReflectionMethod(Owner::class, 'factory');
+    $static = new ReflectionMethod(Owner::class, 'scope');
     $hidden = new ReflectionMethod(Owner::class, 'hidden');
     $instance = new ReflectionMethod(Owner::class, 'instance');
     $public = ReflectionSnapshot::target($static, $lookup);
@@ -104,7 +111,7 @@ test('DI method snapshots keep static lookup scope without changing private or i
     }
     expect($public)->not->toBe($static)
         ->and(ReflectionSnapshot::sameDeclaration($public, $static))->toBeTrue()
-        ->and(new \ReflectionFunction($public->getClosure())->getClosureCalledClass()?->getName())->toBe(Child::class)
+        ->and($public->invoke(null))->toBe(Child::class)
         ->and($private->invoke(null))->toBe(Owner::class)
         ->and($ordinary->getDeclaringClass()->getName())->toBe(Owner::class)
         ->and(ReflectionSnapshot::sameDeclaration($static, $instance))->toBeFalse();
