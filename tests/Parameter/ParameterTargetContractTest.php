@@ -97,3 +97,58 @@ test('native wide parameter targets preserve scoped class and composite type met
             ->and($target->reflection->getPosition())->toBe($target->position);
     }
 });
+
+test('prepared named class acceptance matches contextual native type inspection', function (): void {
+    $method = new \ReflectionMethod(WideTarget::class, 'read');
+    $both = new class () implements WideTargetLeft, WideTargetRight {};
+    $left = new class () implements WideTargetLeft {};
+    $values = [null, false, true, 1, 1.5, '', [], new \stdClass(), new WideTargetParent(), new WideTarget(), $both, $left];
+    $declarations = [
+        ...$method->getParameters(),
+        new ReflectionParameter(static fn(WideTargetLeft $value): object => $value, 0),
+        new ReflectionParameter(static fn(?WideTargetLeft $value): ?object => $value, 0),
+    ];
+
+    foreach ($declarations as $parameter) {
+        $target = new ParameterTarget($parameter);
+        $native = $target->reflection;
+        foreach ($values as $value) {
+            expect($target->accepts($value))->toBe(\Componenta\DI\Resolver\TypeHints::matches(
+                $native->getType(),
+                $value,
+                $native->getDeclaringClass(),
+            ));
+        }
+    }
+});
+
+test('prepared class acceptance observes late aliases without loading or caching misses', function (): void {
+    $name = 'LateTargetClass_' . bin2hex(random_bytes(5));
+    $alias = __NAMESPACE__ . '\\' . $name;
+    $callback = eval(sprintf('namespace %s; return static fn(?%s $value): mixed => $value;', __NAMESPACE__, $name));
+    if (!$callback instanceof \Closure) {
+        throw new \LogicException('Expected a late named type fixture.');
+    }
+    $target = new ParameterTarget(new ReflectionParameter($callback, 0));
+    $value = new WideTarget();
+    $loads = 0;
+    $loader = static function (string $class) use ($alias, &$loads): void {
+        if ($class === $alias) {
+            ++$loads;
+        }
+    };
+    spl_autoload_register($loader);
+    try {
+        expect($target->accepts($value))->toBeFalse()
+            ->and($target->accepts(null))->toBeTrue()
+            ->and($loads)->toBe(0);
+
+        class_alias(WideTarget::class, $alias, false);
+        expect($target->accepts($value))->toBeTrue()
+            ->and($target->accepts(new WideTargetParent()))->toBeFalse()
+            ->and($target->accepts(null))->toBeTrue()
+            ->and($loads)->toBe(0);
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+});

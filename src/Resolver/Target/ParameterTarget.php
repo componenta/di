@@ -180,6 +180,14 @@ final class ParameterTarget extends ParameterTargetScope
 
     public function accepts(mixed $value): bool
     {
+        // The native declaration's contextual class name and nullability
+        // were resolved from the owned parameter snapshot at construction.
+        // Do not cache the outcome: a class alias may become available later.
+        $class = $this->className;
+        if ($class !== null) {
+            return $value === null ? $this->allowsNull : is_object($value) && $value instanceof $class;
+        }
+
         return TypeHints::matches($this->type, $value, $this->declaringClass);
     }
 
