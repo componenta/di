@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Componenta\DI\Internal;
 
 use Closure;
-use Componenta\Reflection\CallableInspector;
 use Componenta\DI\Attribute\Composition\AttributeDefinition;
 use Componenta\DI\Exception\InvalidConfigurationException;
 use Componenta\DI\Resolver\Parameter\ParameterResolverInterface;
+use Componenta\Reflection\CallableInspector;
 use Psr\Container\ContainerInterface;
 
 /**

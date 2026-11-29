@@ -91,7 +91,6 @@ final class CallableExecutor implements CallableExecutorInterface
         }
     }
 
-
     /**
      * @param array<string|int,mixed> $params
      * @return array<string|int,mixed>

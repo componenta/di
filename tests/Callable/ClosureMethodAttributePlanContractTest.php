@@ -195,3 +195,20 @@ test('the object attribute processor prepares the Closure class declaration', fu
     expect($processor->hasHandlers($reflection))->toBeFalse()
         ->and($builder->build($closure)->usages)->toHaveCount(1);
 });
+
+
+test('a captured method declaration needs the original closure at publication boundaries', function (): void {
+    $closure = LabelledMethod::value(...);
+    // First-class method parameters expose a captured ReflectionMethod.
+    $withParameter = static function (string $value): string {
+        return $value;
+    };
+    $scoped = Closure::bind($withParameter, null, LabelledMethod::class);
+    $source = new \ReflectionFunction($scoped)->getParameters()[0]->getDeclaringFunction();
+    expect($source)->toBeInstanceOf(ReflectionMethod::class)
+        ->and($source->isClosure())->toBeTrue();
+    $registry = new AttributeDefinitionRegistry();
+    expect(fn() => new AttributePlanBuilder($registry)->build($source))
+        ->toThrow(AttributeCompositionException::class, 'Pass the Closure object');
+    expect(new AttributePlanBuilder($registry)->build($closure)->target)->toBeInstanceOf(ReflectionMethod::class);
+});

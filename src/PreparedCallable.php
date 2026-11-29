@@ -39,6 +39,4 @@ final readonly class PreparedCallable
     {
         return call_user_func_array($this->callable, $arguments);
     }
-
-
 }

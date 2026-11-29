@@ -76,7 +76,7 @@ final class FactorySpecificationValidator
                 $factory = $factory[0];
             } elseif (str_contains($factory[1], '::')) {
                 $factory = CallableInspector::tryCapture($factory, deferAbstractDispatch: false)
-                    ?? throw new InvalidConfigurationException(sprintf('Factory "%s" has an invalid callable route.', $id));
+                ?? throw new InvalidConfigurationException(sprintf('Factory "%s" has an invalid callable route.', $id));
             }
         } elseif (is_string($factory) && substr_count($factory, '::') > 1) {
             // PHP permits class aliases that contain the method separator.

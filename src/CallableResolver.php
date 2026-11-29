@@ -261,7 +261,6 @@ class CallableResolver implements CallableResolverInterface
         return class_exists($name) || interface_exists($name) || class_exists($name, false);
     }
 
-
     private function isStaticMethod(string $class, string $method): bool
     {
         $key = strtolower($class . '::' . $method);
