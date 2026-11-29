@@ -191,3 +191,29 @@ test('prepared scalar checks preserve strict native types and integer to float w
     'array' => [static fn(array $value): mixed => $value],
     'nullable array' => [static fn(?array $value): mixed => $value],
 ]);
+
+test('scalar targets retain their original validation with a disabled or replaced gettype builtin', function (bool $replace): void {
+    $script = <<<'PHP'
+        if ($argv[2] === 'replace') {
+            function gettype(mixed $value): string {
+                throw new LogicException('The scalar fast path must not call a replacement builtin.');
+            }
+        }
+        require $argv[1];
+        $target = new \Componenta\DI\Resolver\Target\ParameterTarget(new ReflectionParameter(static fn(?float $value): ?float => $value, 0));
+        echo json_encode([$target->accepts(1), $target->accepts(1.5), $target->accepts(null), $target->accepts('1'), $target->accepts(false)], JSON_THROW_ON_ERROR);
+        PHP;
+    $process = new \Symfony\Component\Process\Process([
+        PHP_BINARY,
+        '-n',
+        '-d',
+        'disable_functions=gettype',
+        '-r',
+        $script,
+        dirname(__DIR__, 2) . '/vendor/autoload.php',
+        $replace ? 'replace' : 'disabled',
+    ]);
+    $process->mustRun();
+    expect($process->getErrorOutput())->toBe('')
+        ->and(json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR))->toBe([true, true, true, false, false]);
+})->with(['disabled' => false, 'replaced' => true]);

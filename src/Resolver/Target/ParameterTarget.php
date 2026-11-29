@@ -73,7 +73,7 @@ final class ParameterTarget extends ParameterTargetScope
         $this->className = $this->type instanceof ReflectionNamedType ? ($this->typeNames[0] ?? null) : null;
         // Use the native gettype() vocabulary only for types with a direct
         // correspondence. All other types retain contextual TypeHints checks.
-        $this->scalarType = $this->className === null
+        $scalarType = $this->className === null
             && $this->type instanceof ReflectionNamedType
             && $this->type->isBuiltin()
             ? match ($this->type->getName()) {
@@ -85,6 +85,16 @@ final class ParameterTarget extends ParameterTargetScope
                 default => null,
             }
         : null;
+        if ($scalarType !== null) {
+            // A disabled builtin can be replaced by application code. In that
+            // runtime keep the original TypeHints predicate implementation.
+            static $nativeGettype = null;
+            $nativeGettype ??= \function_exists('gettype') && new \ReflectionFunction('gettype')->isInternal();
+            if (!$nativeGettype) {
+                $scalarType = null;
+            }
+        }
+        $this->scalarType = $scalarType;
         $this->allowsNull = $reflection->allowsNull();
         $this->hasDefault = $reflection->isDefaultValueAvailable();
         $this->variadic = $reflection->isVariadic();
@@ -208,7 +218,7 @@ final class ParameterTarget extends ParameterTargetScope
             if ($value === null) {
                 return $this->allowsNull;
             }
-            $actual = gettype($value);
+            $actual = \gettype($value);
             // Native strict float parameters also accept integers.
             return $actual === $scalar || ($actual === 'integer' && $scalar === 'double');
         }
