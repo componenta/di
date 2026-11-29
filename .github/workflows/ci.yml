@@ -38,7 +38,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: componenta/reflection
-          ref: 0c36b14b21b7497450ccb93a3402a6b782203d82
+          ref: 4fa7bbce79c85877f886b2952a51de03d257b972
           path: .reflection-candidate
           persist-credentials: false
 
@@ -99,7 +99,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: componenta/reflection
-          ref: 0c36b14b21b7497450ccb93a3402a6b782203d82
+          ref: 4fa7bbce79c85877f886b2952a51de03d257b972
           path: .reflection-candidate
           persist-credentials: false
 
@@ -151,7 +151,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: componenta/reflection
-          ref: 0c36b14b21b7497450ccb93a3402a6b782203d82
+          ref: 4fa7bbce79c85877f886b2952a51de03d257b972
           path: .reflection-candidate
           persist-credentials: false
 
@@ -189,7 +189,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: componenta/reflection
-          ref: 0c36b14b21b7497450ccb93a3402a6b782203d82
+          ref: 4fa7bbce79c85877f886b2952a51de03d257b972
           path: .reflection-candidate
           persist-credentials: false
 
@@ -259,7 +259,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: componenta/reflection
-          ref: 0c36b14b21b7497450ccb93a3402a6b782203d82
+          ref: 4fa7bbce79c85877f886b2952a51de03d257b972
           path: .reflection-candidate
           persist-credentials: false
 
