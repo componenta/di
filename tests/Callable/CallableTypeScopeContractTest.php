@@ -196,3 +196,30 @@ test('internal callable parameters accept public callbacks without an internal c
         ->and($values->getArrayCopy())->toBe(['a' => 1, 'b' => 2])
         ->and($container->call('array_filter', ['array' => ['', 'value'], 'callback' => 'strlen']))->toBe([1 => 'value']);
 });
+
+test('reused scoped callable predicates retain neither tested receivers nor negative availability results', function (): void {
+    $type = new \ReflectionParameter([Scope::class, 'accept'], 0)->getType();
+    $scope = new \ReflectionClass(Scope::class);
+    $other = new \ReflectionClass(OtherScope::class);
+    $private = [Scope::class, 'hidden'];
+    $rebound = [OtherScope::class, 'hidden'];
+    $receiver = new class {
+        public function __invoke(): void {}
+    };
+    $weak = \WeakReference::create($receiver);
+    $late = __NAMESPACE__ . '\\LateCallableScope_' . bin2hex(random_bytes(5));
+
+    expect(TypeHints::matches($type, $private, $scope))->toBeTrue()
+        ->and(TypeHints::matches($type, $private, $other))->toBeFalse()
+        ->and(TypeHints::matches($type, $rebound, $other))->toBeTrue()
+        ->and(TypeHints::matches($type, $rebound, $scope))->toBeFalse()
+        ->and(TypeHints::matches($type, $private))->toBeFalse()
+        ->and(TypeHints::matches($type, $receiver, $scope))->toBeTrue()
+        ->and(TypeHints::matches($type, [$late, 'accept'], $scope))->toBeFalse();
+
+    class_alias(Scope::class, $late, false);
+    expect(TypeHints::matches($type, [$late, 'accept'], $scope))->toBeTrue();
+    unset($receiver);
+    gc_collect_cycles();
+    expect($weak->get())->toBeNull();
+});

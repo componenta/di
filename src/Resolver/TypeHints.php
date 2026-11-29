@@ -177,9 +177,27 @@ final class TypeHints
         // PHP checks userland callable parameters in the receiving declaration's
         // scope. Global and internal targets must not inherit TypeHints' access.
         $scope = $declaringClass?->isUserDefined() === true ? $declaringClass->getName() : null;
-        $check = Closure::bind(static fn(mixed $callback): bool => is_callable($callback), null, $scope);
 
-        return $check !== null && $check($value);
+        // Cache only the scope-bound predicate, never a tested callback or its
+        // result. The native declaration's scope is immutable; derived readers
+        // can advertise a different class or trigger observable binding errors.
+        /** @var array<string, Closure(mixed):bool> $checks */
+        static $checks = [];
+        $cacheable = $declaringClass === null || $declaringClass::class === ReflectionClass::class;
+        $key = $scope ?? '';
+        if ($cacheable && isset($checks[$key])) {
+            return $checks[$key]($value);
+        }
+
+        $check = Closure::bind(static fn(mixed $callback): bool => is_callable($callback), null, $scope);
+        if ($check === null) {
+            return false;
+        }
+        if ($cacheable) {
+            $checks[$key] = $check;
+        }
+
+        return $check($value);
     }
 
     /**
