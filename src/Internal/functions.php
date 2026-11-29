@@ -61,10 +61,11 @@ function require_public_callable(callable $callable): mixed
  */
 function is_qualified_method_pair(array $candidate): bool
 {
-    return count($candidate) === 2
-        && array_key_exists(0, $candidate)
-        && is_string($candidate[1] ?? null)
-        && str_contains($candidate[1], '::');
+    $method = $candidate[1] ?? null;
+    return is_string($method)
+        && str_contains($method, '::')
+        && count($candidate) === 2
+        && array_key_exists(0, $candidate);
 }
 
 /**

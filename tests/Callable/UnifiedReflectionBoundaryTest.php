@@ -164,7 +164,21 @@ test('qualified route selection does not confuse malformed and ordinary pairs', 
         ->and(is_qualified_method_pair([Child::class, $method, 'extra']))->toBeFalse()
         ->and(is_qualified_method_pair([1 => $method, 2 => Child::class]))->toBeFalse()
         ->and(is_qualified_method_pair([Child::class, null]))->toBeFalse()
-        ->and(is_qualified_method_pair([Child::class, 123]))->toBeFalse();
+        ->and(is_qualified_method_pair([Child::class, 123]))->toBeFalse()
+        ->and(is_qualified_method_pair([]))->toBeFalse()
+        ->and(is_qualified_method_pair([1 => $method]))->toBeFalse()
+        ->and(is_qualified_method_pair([0 => null, 1 => $method]))->toBeTrue()
+        ->and(is_qualified_method_pair([new Child(), '::']))->toBeTrue()
+        ->and(is_qualified_method_pair([Child::class, ['::']]))->toBeFalse()
+        ->and(is_qualified_method_pair(['owner' => Child::class, 1 => $method]))->toBeFalse();
+
+    $owner = Child::class;
+    $selected = $method;
+    $pair = [1 => &$selected, 0 => &$owner];
+    expect(is_qualified_method_pair($pair))->toBeTrue()
+        ->and($pair)->toBe([1 => $method, 0 => Child::class]);
+    $selected = 'factory';
+    expect(is_qualified_method_pair($pair))->toBeFalse();
     set_error_handler(static fn(int $level): bool => $level === E_DEPRECATED);
     try {
         expect(try_capture_qualified_callable([Child::class, $method], false))->toBeInstanceOf(Closure::class)
