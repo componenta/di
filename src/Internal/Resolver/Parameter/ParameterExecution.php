@@ -27,6 +27,8 @@ use Throwable;
 /** Executes the parameter resolver chain and owns prepared plans. @internal */
 final class ParameterExecution
 {
+    private bool $contextInitialized = false;
+
     public function __construct(
         private readonly AttributePlans $plans,
         private readonly ParameterTargets $targetFactory,
@@ -186,10 +188,20 @@ final class ParameterExecution
         if ($provenance !== null) {
             MappedRequestParameterSourceGuard::assertTargetsProvenanceNoConflicts($plan->sourceCandidates(), $provenance, $diagnosticOwner);
         }
-        [$context, $accept, $literalContext] = ParameterContextAccess::begin(
-            ResolutionMetadata::publicParameters($providedParameters),
-            $arguments,
-        );
+        // An empty suffix cannot consume a context. Keep the first invocation
+        // on the original path (including class loading), and keep snapshots
+        // for nonempty supplied arguments, which may own reference cells.
+        if ($this->contextInitialized && $plan->targets === [] && $providedParameters === []) {
+            $context = null;
+            $accept = null;
+            $literalContext = null;
+        } else {
+            [$context, $accept, $literalContext] = ParameterContextAccess::begin(
+                ResolutionMetadata::publicParameters($providedParameters),
+                $arguments,
+            );
+            $this->contextInitialized = true;
+        }
         $beforeConsumption = $provenance === null
             ? $beforeInvocation
             : ParameterResolutionBoundary::beforeConsumption($plan->sourceCandidates(), $provenance, $diagnosticOwner, $beforeInvocation);
@@ -207,57 +219,59 @@ final class ParameterExecution
             $declaration->recordReservedAttributes($completed, $reserved);
         }
 
-        $omitted = false;
-        foreach ($plan->targets as $index => $original) {
-            $target = ParameterTargetAccess::forResolution($original);
-            $check = $beforeConsumption;
-            if ($provenance !== null && $target !== $original) {
-                // Validate the chosen declarations for the active parameter and
-                // keep watching the other candidates as their metadata changes.
-                $targets = $plan->targets;
-                $targets[$index] = $target;
-                $check = ParameterResolutionBoundary::beforeConsumption($targets, $provenance, $diagnosticOwner, $beforeInvocation);
-            }
-            $result = $this->resolvePreparedParameter(
-                $target,
-                $context,
-                $completed,
-                allowOmission: true,
-                beforeConsumption: $check,
-                literalContext: $literalContext,
-            );
-
-            // Dependencies and handlers can load source attributes, including on the current parameter.
-            $current = $this->parameterPlans->refresh($plan);
-            if ($current !== $plan) {
-                $plan = $current;
-                if ($provenance !== null) {
-                    MappedRequestParameterSourceGuard::assertTargetsProvenanceNoConflicts($plan->sourceCandidates(), $provenance, $diagnosticOwner);
+        if ($context !== null && $accept !== null) {
+            $omitted = false;
+            foreach ($plan->targets as $index => $original) {
+                $target = ParameterTargetAccess::forResolution($original);
+                $check = $beforeConsumption;
+                if ($provenance !== null && $target !== $original) {
+                    // Validate the chosen declarations for the active parameter and
+                    // keep watching the other candidates as their metadata changes.
+                    $targets = $plan->targets;
+                    $targets[$index] = $target;
+                    $check = ParameterResolutionBoundary::beforeConsumption($targets, $provenance, $diagnosticOwner, $beforeInvocation);
                 }
-                $completed->assertUnchanged();
-            }
+                $result = $this->resolvePreparedParameter(
+                    $target,
+                    $context,
+                    $completed,
+                    allowOmission: true,
+                    beforeConsumption: $check,
+                    literalContext: $literalContext,
+                );
 
-            if ($result === null) {
-                $omitted = true;
-                continue;
-            }
-
-            [$position, $value] = $result;
-            $accept($position, $value);
-            // Resolver state retains one value per declaration; only the native
-            // invocation vector expands a variadic collection.
-            if ($target->variadic && is_array($value)) {
-                if ($omitted && array_any(array_keys($value), static fn(string|int $key): bool => is_int($key))) {
-                    throw ResolutionException::forParameter(
-                        $target->reflection,
-                        reason: 'Positional variadic arguments cannot follow omitted native arguments.',
-                    );
+                // Dependencies and handlers can load source attributes, including on the current parameter.
+                $current = $this->parameterPlans->refresh($plan);
+                if ($current !== $plan) {
+                    $plan = $current;
+                    if ($provenance !== null) {
+                        MappedRequestParameterSourceGuard::assertTargetsProvenanceNoConflicts($plan->sourceCandidates(), $provenance, $diagnosticOwner);
+                    }
+                    $completed->assertUnchanged();
                 }
-                $arguments = [...$arguments, ...$value];
-            } elseif ($omitted) {
-                $arguments[$target->name] = $value;
-            } else {
-                $arguments[] = $value;
+
+                if ($result === null) {
+                    $omitted = true;
+                    continue;
+                }
+
+                [$position, $value] = $result;
+                $accept($position, $value);
+                // Resolver state retains one value per declaration; only the native
+                // invocation vector expands a variadic collection.
+                if ($target->variadic && is_array($value)) {
+                    if ($omitted && array_any(array_keys($value), static fn(string|int $key): bool => is_int($key))) {
+                        throw ResolutionException::forParameter(
+                            $target->reflection,
+                            reason: 'Positional variadic arguments cannot follow omitted native arguments.',
+                        );
+                    }
+                    $arguments = [...$arguments, ...$value];
+                } elseif ($omitted) {
+                    $arguments[$target->name] = $value;
+                } else {
+                    $arguments[] = $value;
+                }
             }
         }
 

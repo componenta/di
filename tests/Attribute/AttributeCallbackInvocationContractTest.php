@@ -319,3 +319,75 @@ test('reserved-target discovery cannot change an already completed callback suff
         spl_autoload_unregister($autoload);
     }
 })->with(['completed transformer has no rule' => false, 'rule on completed transformer' => true]);
+
+test('reserved-only callback calls retain boundary order, native arguments and no invocation values', function (): void {
+    $probe = new SuffixStateResolver();
+    [$container, $runtime] = (new ContainerBuilder())
+        ->addParameterResolver($probe, 2000)
+        ->assemble();
+    $observed = new ObservedInvoker($container);
+    $callbacks = new AttributeCallbackInvoker($runtime->parameters, $observed);
+    $events = [];
+    $value = new \stdClass();
+    $capture = new \stdClass();
+    $callback = static function (object $semantic) use (&$events, $capture): object {
+        $events[] = $capture;
+        return $semantic;
+    };
+    $boundary = static function () use (&$events): void {
+        $events[] = 'boundary';
+    };
+    $references = array_map(WeakReference::create(...), [$value, $capture, $callback]);
+
+    foreach ([[], [], ['unused' => 7], []] as $provided) {
+        $events = [];
+        expect($callbacks->invoke($callback, $value, $provided, beforeInvocation: $boundary))->toBe($value)
+            ->and($events)->toBe(['boundary', 'boundary', $capture])
+            ->and($observed->arguments)->toBe([$value])
+            ->and($observed->prepared)->toBeTrue()
+            ->and($probe->classified)->not->toContain(0);
+    }
+
+    $failure = new \DomainException('Boundary failed.');
+    try {
+        $callbacks->invoke($callback, $value, beforeInvocation: static function () use ($failure): never {
+            throw $failure;
+        });
+        \PHPUnit\Framework\Assert::fail('A rejected boundary must not dispatch the callback.');
+    } catch (\DomainException $actual) {
+        expect($actual)->toBe($failure)
+            ->and($observed->calls)->toBe(4);
+    }
+
+    $events = [];
+    $observed->arguments = [];
+    unset($value, $capture, $callback);
+    gc_collect_cycles();
+    foreach ($references as $reference) {
+        expect($reference->get())->toBeNull();
+    }
+});
+
+test('warm reserved-only calls revalidate metadata discovered between invocations', function (): void {
+    $name = 'LateReservedOnly_' . bin2hex(random_bytes(5));
+    [$container, $runtime] = (new ContainerBuilder())
+        ->addAttributeDefinition(new AttributeDefinition(ReservedMetadata::class))
+        ->assemble();
+    $observed = new ObservedInvoker($container);
+    $callbacks = new AttributeCallbackInvoker($runtime->parameters, $observed);
+    $callback = eval(sprintf(
+        'namespace %s; return static function (#[%s] string $semantic): string { return $semantic; };',
+        __NAMESPACE__,
+        $name,
+    ));
+    if (!$callback instanceof Closure) {
+        throw new \LogicException('Expected the reserved-only metadata fixture.');
+    }
+
+    expect($callbacks->invoke($callback, 'first'))->toBe('first')
+        ->and($callbacks->invoke($callback, 'second'))->toBe('second');
+
+    eval(sprintf('namespace %s; #[\\Attribute(\\Attribute::TARGET_PARAMETER)] final class %s extends ReservedMetadata {}', __NAMESPACE__, $name));
+    expect(fn() => $callbacks->invoke($callback, 'rejected'))->toThrow(InvalidConfigurationException::class, 'must not declare DI attributes')
+        ->and($observed->calls)->toBe(2);
+});
