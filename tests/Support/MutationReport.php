@@ -71,10 +71,11 @@ final readonly class MutationReport implements FinishMutationSuiteSubscriber
             $tools[$package] = InstalledVersions::isInstalled($package) ? InstalledVersions::getPrettyVersion($package) : null;
         }
         $repository = $event->mutationSuite->repository;
+        $complete = $repository->notRun() === 0 && $workerFailures === [];
         $report = [
             'schema_version' => 1,
             'created_at' => gmdate('Y-m-d\TH:i:s\Z'),
-            'complete' => $repository->notRun() === 0 && $workerFailures === [],
+            'complete' => $complete,
             'head' => $this->head(),
             'root' => Path::canonicalize($root),
             'php' => ['version' => PHP_VERSION, 'binary' => PHP_BINARY, 'os' => PHP_OS_FAMILY],
@@ -90,6 +91,11 @@ final readonly class MutationReport implements FinishMutationSuiteSubscriber
                 'none' => $repository->notRun(),
             ],
             'pest_score' => $workerFailures === [] ? $event->mutationSuite->score() : null,
+            // Pest counts timeouts as detected mutations. Keep that metric
+            // intact, but require a complete, nonempty run for the stricter score.
+            'score_without_timeouts' => $complete && $repository->total() > 0
+                ? $repository->tested() / $repository->total() * 100
+                : null,
             'outcomes' => $outcomes,
         ];
         if ($workerFailures !== []) {

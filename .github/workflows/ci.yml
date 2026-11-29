@@ -217,6 +217,21 @@ jobs:
       - name: Check mutation score
         run: composer test-mutation -- --parallel
 
+      - name: Require mutation score without timeouts
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path('.phpunit.cache/mutation-report.json').read_text())
+          score = report.get('score_without_timeouts')
+          if report.get('complete') is not True or not isinstance(score, (int, float)) or isinstance(score, bool):
+              raise SystemExit('No complete nonempty verified mutation report.')
+          print(f'Pest score: {report.get("pest_score")}; score without timeouts: {score:.2f}%')
+          if not 85 <= score <= 100:
+              raise SystemExit('Mutation score without timeouts must be at least 85%.')
+          PY
+
       - name: Upload mutation diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

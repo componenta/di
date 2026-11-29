@@ -87,6 +87,7 @@ test('mutation reports retain real worker outcomes and distinguish incomplete ru
             ->and($suite->score())->toBe($score)
             ->and($report['schema_version'])->toBe(1)
             ->and($report['complete'])->toBeFalse()
+            ->and($report['score_without_timeouts'])->toBeNull()
             ->and(is_int($report['pest_score']) || is_float($report['pest_score']))->toBeTrue()
             ->and($report['pest_score'])->toEqual($score)
             ->and($report['counts'])->toBe(['total' => 4, 'tested' => 1, 'untested' => 1, 'timeout' => 1, 'uncovered' => 0, 'none' => 1])
@@ -121,6 +122,7 @@ test('mutation reports retain real worker outcomes and distinguish incomplete ru
             throw new RuntimeException('Expected the updated mutation report object.');
         }
         expect($report['complete'])->toBeTrue()
+            ->and($report['score_without_timeouts'])->toBe(25)
             ->and(is_int($report['pest_score']) || is_float($report['pest_score']))->toBeTrue()
             ->and($report['pest_score'])->toEqual($suite->score())
             ->and($report['counts'])->toBe(['total' => 4, 'tested' => 1, 'untested' => 2, 'timeout' => 1, 'uncovered' => 0, 'none' => 0]);
