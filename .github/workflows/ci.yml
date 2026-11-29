@@ -6,6 +6,7 @@ on:
       - v5
       - main
       - 'refactor/di6-*'
+      - 'refactor/unified-reflection'
   pull_request:
     branches:
       - v5
@@ -33,6 +34,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - name: Checkout unified Reflection candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: componenta/reflection
+          ref: 6e3cae03ccba2548b648e0d679ce83585a6eb177
+          path: .reflection-candidate
+          persist-credentials: false
+
       - name: Setup PHP
         uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
         with:
@@ -44,8 +53,10 @@ jobs:
       - name: Validate Composer metadata
         run: composer validate --strict
 
+      - name: Use pinned unreleased Reflection 3.1 candidate
+        run: composer config repositories.reflection-candidate '{"type":"path","url":".reflection-candidate","options":{"symlink":false,"versions":{"componenta/reflection":"3.1.0"}}}'
       - name: Install dependencies
-        run: composer install --no-interaction --no-progress --prefer-dist
+        run: composer update --no-interaction --no-progress --prefer-dist
 
       - name: Audit dependencies
         if: matrix.php == '8.5'
@@ -83,6 +94,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - name: Checkout unified Reflection candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: componenta/reflection
+          ref: 6e3cae03ccba2548b648e0d679ce83585a6eb177
+          path: .reflection-candidate
+          persist-credentials: false
+
       - name: Setup PHP
         uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
         with:
@@ -107,6 +126,7 @@ jobs:
             "prefer-stable": true
           }
           JSON
+          composer config --working-dir="$consumer_workspace/consumer" repositories.reflection-candidate "{\"type\":\"path\",\"url\":\"$GITHUB_WORKSPACE/.reflection-candidate\",\"options\":{\"symlink\":false,\"versions\":{\"componenta/reflection\":\"3.1.0\"}}}"
           composer update --working-dir="$consumer_workspace/consumer" \
             --prefer-lowest --prefer-stable --no-dev --no-interaction --no-progress --prefer-dist
           cmp "$consumer_workspace/package/composer.json" "$consumer_workspace/consumer/vendor/componenta/di/composer.json"
@@ -126,6 +146,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - name: Checkout unified Reflection candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: componenta/reflection
+          ref: 6e3cae03ccba2548b648e0d679ce83585a6eb177
+          path: .reflection-candidate
+          persist-credentials: false
+
       - name: Setup PHP
         uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
         with:
@@ -139,8 +167,10 @@ jobs:
       - name: Validate Composer metadata
         run: composer validate --strict
 
+      - name: Use pinned unreleased Reflection 3.1 candidate
+        run: composer config repositories.reflection-candidate '{"type":"path","url":".reflection-candidate","options":{"symlink":false,"versions":{"componenta/reflection":"3.1.0"}}}'
       - name: Install dependencies
-        run: composer install --no-interaction --no-progress --prefer-dist
+        run: composer update --no-interaction --no-progress --prefer-dist
 
       - name: Run checks
         run: composer check
@@ -152,6 +182,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Checkout unified Reflection candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: componenta/reflection
+          ref: 6e3cae03ccba2548b648e0d679ce83585a6eb177
+          path: .reflection-candidate
+          persist-credentials: false
 
       - name: Setup PHP
         uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
@@ -165,8 +203,10 @@ jobs:
       - name: Validate Composer metadata
         run: composer validate --strict
 
+      - name: Use pinned unreleased Reflection 3.1 candidate
+        run: composer config repositories.reflection-candidate '{"type":"path","url":".reflection-candidate","options":{"symlink":false,"versions":{"componenta/reflection":"3.1.0"}}}'
       - name: Install dependencies
-        run: composer install --no-interaction --no-progress --prefer-dist
+        run: composer update --no-interaction --no-progress --prefer-dist
 
       - name: Enforce coverage and generate Clover report
         run: composer test-coverage -- --coverage-clover coverage.xml
@@ -212,6 +252,14 @@ jobs:
           ref: 5d0e7d7c2e804dd113df5e0f732c2fff882b3bd1
           path: .benchmark/v4
 
+      - name: Checkout unified Reflection candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: componenta/reflection
+          ref: 6e3cae03ccba2548b648e0d679ce83585a6eb177
+          path: .reflection-candidate
+          persist-credentials: false
+
       - name: Setup PHP
         uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
         with:
@@ -222,8 +270,10 @@ jobs:
       - name: Validate Composer metadata
         run: composer validate --strict
 
+      - name: Use pinned unreleased Reflection 3.1 candidate
+        run: composer config repositories.reflection-candidate '{"type":"path","url":".reflection-candidate","options":{"symlink":false,"versions":{"componenta/reflection":"3.1.0"}}}'
       - name: Install candidate dependencies
-        run: composer install --no-interaction --no-progress --prefer-dist
+        run: composer update --no-interaction --no-progress --prefer-dist
 
       - name: Install v4.0.10 dependencies
         working-directory: .benchmark/v4

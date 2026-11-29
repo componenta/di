@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Componenta\DI\Internal;
 
 use Closure;
+use Componenta\Reflection\CallableInspector;
 use Componenta\DI\Attribute\Composition\AttributeDefinition;
 use Componenta\DI\Exception\InvalidConfigurationException;
 use Componenta\DI\Resolver\Parameter\ParameterResolverInterface;
@@ -54,11 +55,7 @@ final class ExtensionFactory
         if (is_array($spec)) {
             // Own this invocation's routing before inspection or owner lookup
             // can rebind caller references; keep actual factory objects live.
-            $snapshot = [];
-            foreach ($spec as $key => $value) {
-                $snapshot[$key] = $value;
-            }
-            $spec = $snapshot;
+            $spec = CallableInspector::snapshot($spec);
         }
 
         if ($spec instanceof ParameterResolverInterface || $spec instanceof AttributeDefinition) {
@@ -88,12 +85,18 @@ final class ExtensionFactory
                     $spec[1],
                 ));
             }
-            $invoke = str_contains($spec[1], '::') ? Closure::fromCallable($factory) : $factory;
+            $invoke = str_contains($spec[1], '::')
+                ? (CallableInspector::tryCapture($factory, deferAbstractDispatch: false)
+                    ?? throw new InvalidConfigurationException('Invalid qualified extension service method.'))
+                : $factory;
             $extension = $invoke($container);
         } elseif (is_public_callable($spec)) {
             // Native qualified ancestor pairs require capture before direct invocation.
             // Retain the original array until invocation completes, including static receivers.
-            $invoke = is_array($spec) && str_contains($spec[1], '::') ? Closure::fromCallable($spec) : $spec;
+            $invoke = is_array($spec) && str_contains($spec[1], '::')
+                ? (CallableInspector::tryCapture($spec, deferAbstractDispatch: false)
+                    ?? throw new InvalidConfigurationException('Invalid qualified extension callable.'))
+                : $spec;
             $extension = $invoke($container);
         } else {
             throw new InvalidConfigurationException(sprintf(

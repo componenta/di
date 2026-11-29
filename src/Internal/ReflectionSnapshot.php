@@ -6,17 +6,14 @@ namespace Componenta\DI\Internal;
 
 use Closure;
 use Componenta\DI\Exception\AttributeCompositionException;
-use LogicException;
-use PropertyHookType;
+use Componenta\Reflection\CallableInspector;
+use Componenta\Reflection\ReflectorSnapshot;
 use ReflectionAttribute;
 use ReflectionClass;
-use ReflectionFunction;
-use ReflectionFunctionAbstract;
 use ReflectionMethod;
 use ReflectionObject;
 use ReflectionParameter;
 use ReflectionProperty;
-use Reflector;
 
 /** Detaches native reflectors from caches and from inputs owned by callers. @internal */
 final class ReflectionSnapshot
@@ -42,7 +39,7 @@ final class ReflectionSnapshot
     public static function class(ReflectionClass $class): ReflectionClass
     {
         // ReflectionObject and derived reflectors can describe instance-specific metadata.
-        return $class::class === ReflectionClass::class ? new ReflectionClass($class->getName()) : $class;
+        return $class::class === ReflectionClass::class ? ReflectorSnapshot::classDeclaration($class) : $class;
     }
 
     /**
@@ -53,7 +50,10 @@ final class ReflectionSnapshot
      */
     public static function forConstruction(ReflectionClass $class): ReflectionClass
     {
-        return new ReflectionClass($class->getName());
+        // Custom metadata sources may expose a DI-specific construction class.
+        return $class::class === ReflectionClass::class || $class::class === ReflectionObject::class
+            ? ReflectorSnapshot::classDeclaration($class)
+            : new ReflectionClass($class->getName());
     }
 
     public static function parameter(ReflectionParameter $parameter, bool $forPublication = false): ReflectionParameter
@@ -64,7 +64,7 @@ final class ReflectionSnapshot
 
         // Obtain an independent parameter of the same native declaration, including
         // bound closures and instance-specific Closure::__invoke reflectors.
-        return self::parameterFunction($parameter)->getParameters()[self::parameterPosition($parameter)];
+        return ReflectorSnapshot::parameterDeclaration($parameter);
     }
 
     /**
@@ -73,27 +73,7 @@ final class ReflectionSnapshot
      */
     public static function sameParameter(ReflectionParameter $source, ReflectionParameter $declaration): bool
     {
-        if (self::parameterPosition($source) !== $declaration->getPosition()) {
-            return false;
-        }
-
-        $actual = self::parameterFunction($source);
-        $expected = $declaration->getDeclaringFunction();
-        if ($actual::class !== $expected::class || $actual->getName() !== $expected->getName()) {
-            return false;
-        }
-
-        if ($actual instanceof ReflectionMethod && $expected instanceof ReflectionMethod) {
-            // The instance-specific Closure::__invoke reflector does not expose its closure.
-            return !is_closure_reflector($actual)
-                && $actual->getDeclaringClass()->getName() === $expected->getDeclaringClass()->getName();
-        }
-
-        if ($actual instanceof ReflectionFunction && $expected instanceof ReflectionFunction && $actual->isClosure()) {
-            return $expected->isClosure() && $actual->getClosure() === $expected->getClosure();
-        }
-
-        return true;
+        return ReflectorSnapshot::sameDeclaration($source, $declaration);
     }
 
     /** @param ReflectionClass<covariant object>|ReflectionMethod|ReflectionParameter|ReflectionProperty $source */
@@ -116,18 +96,12 @@ final class ReflectionSnapshot
         ReflectionClass|ReflectionMethod|ReflectionParameter|ReflectionProperty $declaration,
     ): bool {
         if ($source instanceof ReflectionClass && $declaration instanceof ReflectionClass) {
-            return $source->getName() === $declaration->getName();
+            // DI's borrowed metadata contract observes its advertised class.
+            if (self::hasBorrowedMetadata($source) || self::hasBorrowedMetadata($declaration)) {
+                return $source->getName() === $declaration->getName();
+            }
         }
-        if ($source instanceof ReflectionParameter && $declaration instanceof ReflectionParameter) {
-            return self::sameParameter($source, $declaration);
-        }
-        if (($source instanceof ReflectionMethod && $declaration instanceof ReflectionMethod)
-            || ($source instanceof ReflectionProperty && $declaration instanceof ReflectionProperty && self::isDeclaredProperty($source))
-        ) {
-            [$owner, $name] = self::memberDeclaration($source);
-            return $name === $declaration->getName() && $owner->getName() === $declaration->getDeclaringClass()->getName();
-        }
-        return false;
+        return ReflectorSnapshot::sameDeclaration($source, $declaration);
     }
 
     /**
@@ -136,13 +110,14 @@ final class ReflectionSnapshot
     public static function assertPlanTarget(
         Closure|ReflectionClass|ReflectionMethod|ReflectionParameter|ReflectionProperty $target,
     ): void {
-        if ($target instanceof ReflectionMethod) {
-            [$owner, $name] = self::memberDeclaration($target);
-            if ($name === '__invoke' && $owner->getName() === Closure::class) {
-                throw new AttributeCompositionException('Pass the Closure object to plan attributes on Closure::__invoke.');
-            }
+        if ($target instanceof ReflectionMethod && CallableInspector::isClosureDeclaration($target)) {
+            throw new AttributeCompositionException('Pass the Closure object to plan attributes on Closure::__invoke or a captured method.');
         }
-        if ($target instanceof ReflectionProperty && !self::isDeclaredProperty($target)) {
+        if ($target instanceof ReflectionProperty
+            && ($target::class === ReflectionProperty::class
+                ? !$target->isDefault()
+                : ReflectorSnapshot::propertyDeclaration($target) === null)
+        ) {
             throw new AttributeCompositionException('An attribute plan requires a declared property.');
         }
     }
@@ -181,83 +156,27 @@ final class ReflectionSnapshot
             return self::parameter($target, $forPublication);
         }
         if ($target instanceof ReflectionMethod && ($forPublication || $target::class === ReflectionMethod::class)) {
-            [$owner, $name] = self::memberDeclaration($target);
-            if ($name === '__invoke' && $owner->getName() === Closure::class) {
-                return $target;
+            // Only DI's original public/non-private static lookup may retain
+            // the requested called class. The shared snapshot checks identity.
+            $lookup = $lookupClass !== null && $target->isStatic() && !$target->isPrivate()
+                ? $lookupClass
+                : null;
+            $declaration = ReflectorSnapshot::methodDeclaration($target, $lookup);
+            if ($declaration === null && $forPublication) {
+                throw new AttributeCompositionException('Pass the Closure object to plan attributes on a captured method.');
             }
-            if (str_starts_with($name, '$')) {
-                [$property, $hook] = explode('::', substr($name, 1), 2);
-                return $owner->getProperty($property)->getHook(PropertyHookType::from($hook))
-                    ?? throw new LogicException('Expected the reflected property hook.');
-            }
-            if ($lookupClass !== null && $target->isStatic() && !$target->isPrivate() && $lookupClass->isSubclassOf($owner->getName()) && $lookupClass->hasMethod($name)) {
-                $method = $lookupClass->getMethod($name);
-                if ($method->getDeclaringClass()->getName() === $owner->getName()) {
-                    return $method;
-                }
-            }
-            return $owner->getMethod($name);
+            return $declaration ?? $target;
         }
         if ($target instanceof ReflectionProperty
             && ($forPublication || $target::class === ReflectionProperty::class)
-            && ($forPublication || $target->isDefault())
         ) {
-            [$owner, $name] = self::memberDeclaration($target);
-            return $owner->getProperty($name);
+            $declaration = ReflectorSnapshot::propertyDeclaration($target);
+            if ($declaration === null && $forPublication) {
+                throw new AttributeCompositionException('An attribute plan requires a declared property.');
+            }
+            return $declaration ?? $target;
         }
 
         return $target;
-    }
-
-    private static function parameterFunction(ReflectionParameter $parameter): ReflectionFunctionAbstract
-    {
-        if ($parameter::class === ReflectionParameter::class) {
-            return $parameter->getDeclaringFunction();
-        }
-
-        /** @var ReflectionFunctionAbstract $function */
-        $function = self::nativeValue($parameter, ReflectionParameter::class, 'getDeclaringFunction');
-        return $function;
-    }
-
-    private static function parameterPosition(ReflectionParameter $parameter): int
-    {
-        if ($parameter::class === ReflectionParameter::class) {
-            return $parameter->getPosition();
-        }
-
-        /** @var int $position */
-        $position = self::nativeValue($parameter, ReflectionParameter::class, 'getPosition');
-        return $position;
-    }
-
-    /** @return array{ReflectionClass<object>,string} */
-    private static function memberDeclaration(ReflectionMethod|ReflectionProperty $member): array
-    {
-        $base = $member instanceof ReflectionMethod ? ReflectionMethod::class : ReflectionProperty::class;
-        if ($member::class === $base) {
-            return [$member->getDeclaringClass(), $member->getName()];
-        }
-
-        /** @var ReflectionClass<object> $owner */
-        $owner = self::nativeValue($member, $base, 'getDeclaringClass');
-        /** @var string $name */
-        $name = self::nativeValue($member, $base, 'getName');
-        return [$owner, $name];
-    }
-
-    private static function isDeclaredProperty(ReflectionProperty $property): bool
-    {
-        return $property::class === ReflectionProperty::class
-            ? $property->isDefault()
-            : self::nativeValue($property, ReflectionProperty::class, 'isDefault') === true;
-    }
-
-    /** @param class-string $base */
-    private static function nativeValue(Reflector $reflector, string $base, string $method): mixed
-    {
-        /** @var array<class-string,array<string,ReflectionMethod>> $readers */
-        static $readers = [];
-        return ($readers[$base][$method] ??= new ReflectionMethod($base, $method))->invoke($reflector);
     }
 }

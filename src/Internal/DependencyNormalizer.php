@@ -10,6 +10,7 @@ use Componenta\DI\ConfigKey;
 use Componenta\DI\Definition\InvokableDefinition;
 use Componenta\DI\Exception\InvalidConfigurationException;
 use Componenta\DI\Resolver\Parameter\ParameterResolverInterface;
+use Componenta\Reflection\CallableInspector;
 
 /**
  * Validates configuration shape and canonicalizes ids, aliases and extension lists.
@@ -341,11 +342,7 @@ final class DependencyNormalizer
         if (is_array($delegator)) {
             // Routing and its dependency index must share one value snapshot,
             // even if validation autoloads code that changes caller references.
-            $snapshot = [];
-            foreach ($delegator as $key => $value) {
-                $snapshot[$key] = $value;
-            }
-            $delegator = $snapshot;
+            $delegator = CallableInspector::snapshot($delegator);
         }
 
         if (is_string($delegator) && $delegator !== '') {
@@ -354,7 +351,7 @@ final class DependencyNormalizer
         if (self::deferredServiceMethod($delegator)) {
             return $delegator;
         }
-        if (is_callable($delegator)) {
+        if (is_public_callable($delegator)) {
             return $delegator;
         }
 
