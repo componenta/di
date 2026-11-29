@@ -54,3 +54,7 @@ To compare revisions, use separate checkouts with the same PHP build, extensions
 ## Targeted diagnostic scripts
 
 The existing independent scripts in this directory are retained for their focused internal, scaling and historical cross-version experiments. They are not discovered by the main PHPBench suite. Most require `COMPONENTA_DI_BENCH_AUTOLOAD` and `COMPONENTA_DI_BENCH_SOURCE` to select the dependency installation and DI source. In particular, the legacy RuntimeBench and GeneratedVsReflectionBench are useful only when comparing compatible historical workloads. Use the PHPBench suite for current DI 6 performance reporting.
+
+## Reflection migration comparison
+
+The `Reflection migration performance` workflow compares the actual pre-migration DI commit `e4f19ab` using Reflection 3.0.0 against the integration candidate using the pinned Reflection 3.1 source. It rejects differences in all other locked dependencies and executes the same selected runtime cases on the same PHP 8.5.13 runner, in three alternating pairs of independent processes. It reports the median of each process's existing seven-round median and the range of the three process medians. It does not measure full HTTP request latency, or treat small differences within the observed spread as proven regressions.

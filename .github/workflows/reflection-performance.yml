@@ -1,0 +1,106 @@
+name: Reflection migration performance
+
+on:
+  push:
+    branches: ['refactor/unified-reflection']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: e4f19ab9a9f6bd18da85fc52c8d478433a32baec
+          path: .comparison/baseline
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: componenta/reflection
+          ref: f19a363e9e09a9d32f60c768f16e02fd8c93b631
+          path: .comparison/reflection-baseline
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: componenta/reflection
+          ref: 6e3cae03ccba2548b648e0d679ce83585a6eb177
+          path: .comparison/reflection-candidate
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.5.13'
+          extensions: pdo_sqlite
+          coverage: none
+          tools: composer:v2
+      - name: Install both revisions with explicit Reflection sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          composer config repositories.reflection-candidate '{"type":"path","url":".comparison/reflection-candidate","options":{"symlink":false,"versions":{"componenta/reflection":"3.1.0"}}}'
+          composer config --working-dir=.comparison/baseline repositories.reflection-baseline '{"type":"path","url":"../reflection-baseline","options":{"symlink":false,"versions":{"componenta/reflection":"3.0.0"}}}'
+          composer update --no-interaction --prefer-dist --no-progress
+          composer update --working-dir=.comparison/baseline --no-interaction --prefer-dist --no-progress
+          python3 - <<'PY'
+          import json
+          def packages(path):
+              with open(path) as f:
+                  lock = json.load(f)
+              return {p["name"]: (p["version"], p.get("source", {}).get("reference")) for p in lock["packages"] + lock.get("packages-dev", []) if p["name"] != "componenta/reflection"}
+          if packages("composer.lock") != packages(".comparison/baseline/composer.lock"):
+              raise SystemExit("Dependencies differ apart from Reflection; refusing to compare.")
+          PY
+          echo "DI baseline: $(git -C .comparison/baseline rev-parse HEAD)"
+          echo "DI candidate: $(git rev-parse HEAD)"
+          echo "Reflection baseline: $(git -C .comparison/reflection-baseline rev-parse HEAD)"
+          echo "Reflection candidate: $(git -C .comparison/reflection-candidate rev-parse HEAD)"
+      - name: Compare identical runtime cases in alternating fresh processes
+        shell: bash
+        env:
+          DI_BENCH_ITERATIONS: '10000'
+          DI_BUILD_ITERATIONS: '250'
+          DI_BENCH_CASES: 'build/default,get/shared,make/no-arguments,make/autowire,call/reused-closure,call/fresh-closure,call/method-array,transform/none,transform/one,transform/three,setup/method,setup/callback,union/one,request/array-16,request/callback-16,request/dtoCallback'
+        run: |
+          set -euo pipefail
+          for round in 1 2 3; do
+            if [ "$((round % 2))" -eq 1 ]; then
+              order="baseline candidate"
+            else
+              order="candidate baseline"
+            fi
+            for variant in $order; do
+              root="$GITHUB_WORKSPACE"
+              if [ "$variant" = baseline ]; then
+                root="$root/.comparison/baseline"
+              fi
+              COMPONENTA_DI_BENCH_AUTOLOAD="$root/vendor/autoload.php" \
+              COMPONENTA_DI_BENCH_SOURCE="$root/src" \
+                php -d opcache.enable_cli=0 benchmarks/RuntimeBench.php | tee ".comparison/$variant-$round.txt"
+            done
+          done
+          python3 - <<'PY'
+          import os, re, statistics
+          expected = os.environ["DI_BENCH_CASES"].split(",")
+          def read(variant):
+              samples = {case: [] for case in expected}
+              for round_number in range(1, 4):
+                  with open(f".comparison/{variant}-{round_number}.txt") as f:
+                      parsed = dict(re.findall(r"^(\S+)\s+([0-9]+(?:\.[0-9]+)?) ns\s+[0-9]+\s*$", f.read(), re.M))
+                  if set(parsed) != set(expected):
+                      raise SystemExit(f"Missing or unexpected cases: {variant} {round_number}: {parsed.keys()}")
+                  for case in expected:
+                      samples[case].append(float(parsed[case]))
+              return samples
+          baseline, candidate = read("baseline"), read("candidate")
+          print("Case | Baseline ns | Candidate ns | Change | Baseline range ns | Candidate range ns")
+          for case in expected:
+              a, b = baseline[case], candidate[case]
+              old, new = statistics.median(a), statistics.median(b)
+              print(f"{case:24s} {old:10.1f} {new:10.1f} {(new / old - 1) * 100:+7.2f}% [{min(a):.1f}, {max(a):.1f}] [{min(b):.1f}, {max(b):.1f}]")
+          PY

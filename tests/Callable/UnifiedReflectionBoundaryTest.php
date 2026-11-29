@@ -29,11 +29,13 @@ class Owner
     public string $value = 'value';
     public string $secret = 'secret';
 
+    /** @param array<array-key,mixed> $parameters */
     public static function factory(ContainerValue $container, array $parameters): object
     {
         return new stdClass();
     }
 
+    /** @param array<array-key,mixed> $parameters */
     public static function incompatible(string $value, array $parameters): object
     {
         return new stdClass();
@@ -41,7 +43,7 @@ class Owner
 
     public static function scope(): string
     {
-        return static::class;
+        return self::hidden();
     }
 
     public function instance(): string
@@ -170,10 +172,15 @@ test('qualified route selection does not confuse malformed and ordinary pairs', 
     } finally {
         restore_error_handler();
     }
-    expect(is_public_callable([Owner::class, 'factory']))->toBeTrue()
-        ->and(is_public_callable([Owner::class, 'hidden']))->toBeFalse()
-        ->and(is_public_callable([Owner::class, 'missing']))->toBeFalse();
 });
+
+test('DI callable inspection observes application visibility rather than library scope', function (string $method, bool $expected): void {
+    expect(is_public_callable([Owner::class, $method]))->toBe($expected);
+})->with([
+    'public' => ['factory', true],
+    'private' => ['hidden', false],
+    'missing' => ['missing', false],
+]);
 
 test('factory admission preserves native signature validation for definitions, closure pairs and separator aliases', function (): void {
     $valid = Owner::factory(...);
