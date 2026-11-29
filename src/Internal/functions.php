@@ -173,7 +173,7 @@ function validate_parameter_resolution_result(
     ParameterTarget $target,
     ParameterResolutionContext $context,
 ): array {
-    if (array_keys($result) !== [0, 1]
+    if (count($result) !== 2 || !array_is_list($result)
         || !is_int($result[0])
         || $result[0] !== $target->position
     ) {
