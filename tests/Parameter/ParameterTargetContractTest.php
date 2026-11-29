@@ -152,3 +152,42 @@ test('prepared class acceptance observes late aliases without loading or caching
         spl_autoload_unregister($loader);
     }
 });
+
+test('prepared scalar checks preserve strict native types and integer to float widening', function (\Closure $callback): void {
+    $parameter = new ReflectionParameter($callback, 0);
+    $target = new ParameterTarget($parameter);
+    $resource = fopen('php://memory', 'r');
+    if ($resource === false) {
+        throw new \LogicException('Expected a resource fixture.');
+    }
+
+    try {
+        foreach ([null, false, true, -1, 0, 1, PHP_INT_MAX, 0.0, -1.5, INF, NAN, '', '0', '1', [], [1], new \stdClass(), $resource] as $value) {
+            $native = true;
+            try {
+                $callback($value);
+            } catch (\TypeError) {
+                $native = false;
+            }
+            expect($target->accepts($value))->toBe($native)
+                ->and($target->accepts($value))->toBe(\Componenta\DI\Resolver\TypeHints::matches(
+                    $parameter->getType(),
+                    $value,
+                    $parameter->getDeclaringClass(),
+                ));
+        }
+    } finally {
+        fclose($resource);
+    }
+})->with([
+    'integer' => [static fn(int $value): mixed => $value],
+    'nullable integer' => [static fn(?int $value): mixed => $value],
+    'float' => [static fn(float $value): mixed => $value],
+    'nullable float' => [static fn(?float $value): mixed => $value],
+    'bool' => [static fn(bool $value): mixed => $value],
+    'nullable bool' => [static fn(?bool $value): mixed => $value],
+    'string' => [static fn(string $value): mixed => $value],
+    'nullable string' => [static fn(?string $value): mixed => $value],
+    'array' => [static fn(array $value): mixed => $value],
+    'nullable array' => [static fn(?array $value): mixed => $value],
+]);

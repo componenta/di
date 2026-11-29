@@ -47,6 +47,7 @@ final class ParameterTarget extends ParameterTargetScope
 
     /** @var ReflectionClass<object>|null */
     private readonly ?ReflectionClass $declaringClass;
+    private readonly ?string $scalarType;
     /** @var list<class-string>|null */
     private ?array $unionCandidates = null;
 
@@ -70,6 +71,20 @@ final class ParameterTarget extends ParameterTargetScope
         $this->typeNames = TypeHints::classNames($this->type, $this->declaringClass);
         // classNames() already resolved a native named type in this scope.
         $this->className = $this->type instanceof ReflectionNamedType ? ($this->typeNames[0] ?? null) : null;
+        // Use the native gettype() vocabulary only for types with a direct
+        // correspondence. All other types retain contextual TypeHints checks.
+        $this->scalarType = $this->className === null
+            && $this->type instanceof ReflectionNamedType
+            && $this->type->isBuiltin()
+            ? match ($this->type->getName()) {
+                'int' => 'integer',
+                'float' => 'double',
+                'bool' => 'boolean',
+                'string' => 'string',
+                'array' => 'array',
+                default => null,
+            }
+            : null;
         $this->allowsNull = $reflection->allowsNull();
         $this->hasDefault = $reflection->isDefaultValueAvailable();
         $this->variadic = $reflection->isVariadic();
@@ -186,6 +201,16 @@ final class ParameterTarget extends ParameterTargetScope
         $class = $this->className;
         if ($class !== null) {
             return $value === null ? $this->allowsNull : is_object($value) && $value instanceof $class;
+        }
+
+        $scalar = $this->scalarType;
+        if ($scalar !== null) {
+            if ($value === null) {
+                return $this->allowsNull;
+            }
+            $actual = gettype($value);
+            // Native strict float parameters also accept integers.
+            return $actual === $scalar || ($actual === 'integer' && $scalar === 'double');
         }
 
         return TypeHints::matches($this->type, $value, $this->declaringClass);
