@@ -210,14 +210,14 @@ test('custom callable resolvers receive a detached input and cannot retarget an 
         ->and($resolver->calls)->toBe($warm ? 3 : 2);
 })->with([false, true])->with([false, true]);
 
-final class ReleasedRouteOwner
+final readonly class ReleasedRouteOwner
 {
-    /** @param list<string> $events */
-    public function __construct(private array &$events) {}
+    /** @param \Closure():void $onRelease */
+    public function __construct(private \Closure $onRelease) {}
 
     public function __destruct()
     {
-        $this->events[] = 'destructor';
+        ($this->onRelease)();
     }
 }
 
@@ -252,7 +252,9 @@ test('callable services release replaced reference owners before the native look
             return;
         }
         $events[] = 'autoload';
-        $backing->entry[0] = new ReleasedRouteOwner($events);
+        $backing->entry[0] = new ReleasedRouteOwner(static function () use (&$events): void {
+            $events[] = 'destructor';
+        });
         $backing->entry = [];
         $backing->peer = [];
         $events[] = 'autoload end';
