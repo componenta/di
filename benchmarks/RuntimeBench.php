@@ -48,6 +48,11 @@ namespace Componenta\DI\Benchmarks\Runtime {
         {
             return $dependency;
         }
+
+        public function empty(): int
+        {
+            return 1;
+        }
     }
 
     final class CallableArgumentTarget
@@ -245,6 +250,8 @@ namespace Componenta\DI\Benchmarks\Runtime {
     $container = createContainer();
     $closure = static fn(Dependency $dependency): Dependency => $dependency;
     $method = [new MethodTarget(), 'execute'];
+    $emptyClosure = static fn(): int => 1;
+    $emptyMethod = [$method[0], 'empty'];
 
     $cases = [
         'build/default' => [
@@ -275,6 +282,14 @@ namespace Componenta\DI\Benchmarks\Runtime {
         ],
         'call/method-array' => [
             static fn(): mixed => $container->call($method),
+            $iterations,
+        ],
+        'call/empty-closure' => [
+            static fn(): mixed => $container->call($emptyClosure),
+            $iterations,
+        ],
+        'call/empty-method' => [
+            static fn(): mixed => $container->call($emptyMethod),
             $iterations,
         ],
     ];
