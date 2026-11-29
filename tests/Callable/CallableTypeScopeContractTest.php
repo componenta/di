@@ -203,7 +203,7 @@ test('reused scoped callable predicates retain neither tested receivers nor nega
     $other = new \ReflectionClass(OtherScope::class);
     $private = [Scope::class, 'hidden'];
     $rebound = [OtherScope::class, 'hidden'];
-    $receiver = new class {
+    $receiver = new class () {
         public function __invoke(): void {}
     };
     $weak = \WeakReference::create($receiver);

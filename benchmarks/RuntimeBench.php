@@ -66,10 +66,22 @@ namespace Componenta\DI\Benchmarks\Runtime {
     final class WideTarget
     {
         public function execute(
-            Dependency $a, Dependency $b, Dependency $c, Dependency $d,
-            Dependency $e, Dependency $f, Dependency $g, Dependency $h,
-            Dependency $i, Dependency $j, Dependency $k, Dependency $l,
-            Dependency $m, Dependency $n, Dependency $o, Dependency $p,
+            Dependency $a,
+            Dependency $b,
+            Dependency $c,
+            Dependency $d,
+            Dependency $e,
+            Dependency $f,
+            Dependency $g,
+            Dependency $h,
+            Dependency $i,
+            Dependency $j,
+            Dependency $k,
+            Dependency $l,
+            Dependency $m,
+            Dependency $n,
+            Dependency $o,
+            Dependency $p,
         ): void {}
     }
 
@@ -280,7 +292,9 @@ namespace Componenta\DI\Benchmarks\Runtime {
     }
     if (class_exists(ProxyFactory::class)) {
         $proxyFactory = new ProxyFactory();
-        $initializer = static function (LazyTarget $target): void { $target->value = 1; };
+        $initializer = static function (LazyTarget $target): void {
+            $target->value = 1;
+        };
         $backing = static fn(LazyTarget $target): LazyTarget => new LazyTarget();
         $cases['proxy/lazy'] = [
             static fn(): object => $proxyFactory->makeLazy(LazyTarget::class, $initializer),
