@@ -101,6 +101,19 @@ final readonly class MutationReport implements FinishMutationSuiteSubscriber
             json_encode($report, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL,
         );
         if ($workerFailures !== []) {
+            // Keep the complete machine-readable report, but also identify
+            // failed replacements in CI logs without requiring an artifact download.
+            foreach ($outcomes as $outcome) {
+                if ($outcome['result'] === 'worker_failure') {
+                    fwrite(STDERR, sprintf(
+                        "Mutation worker failure: %s:%d %s (ID: %s)\n",
+                        $outcome['file'],
+                        $outcome['line'],
+                        $outcome['mutator'],
+                        $outcome['id'],
+                    ));
+                }
+            }
             throw new RuntimeException(sprintf('Mutation worker startup or termination failed for %d replacements. See %s.', count($workerFailures), $this->path));
         }
     }
