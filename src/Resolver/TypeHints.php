@@ -15,7 +15,7 @@ use ReflectionUnionType;
 final class TypeHints
 {
     /**
-     * @param ReflectionClass<object>|null $declaringClass
+     * @param ReflectionClass<covariant object>|null $declaringClass
      * @return class-string|null
      */
     public static function classOf(
@@ -30,7 +30,7 @@ final class TypeHints
     }
 
     /**
-     * @param ReflectionClass<object>|null $declaringClass
+     * @param ReflectionClass<covariant object>|null $declaringClass
      * @return list<class-string>
      */
     public static function classNames(
@@ -64,7 +64,7 @@ final class TypeHints
      * Returns stable service candidates only for unions of named types.
      * Intersections retain their separate explicit-value contract.
      *
-     * @param ReflectionClass<object>|null $declaringClass
+     * @param ReflectionClass<covariant object>|null $declaringClass
      * @return list<class-string>
      */
     public static function simpleUnionClassNames(
@@ -94,7 +94,7 @@ final class TypeHints
         return array_values($unique);
     }
 
-    /** @param ReflectionClass<object>|null $declaringClass */
+    /** @param ReflectionClass<covariant object>|null $declaringClass */
     public static function matches(
         ?ReflectionType $type,
         mixed $value,
@@ -167,7 +167,7 @@ final class TypeHints
         return false;
     }
 
-    /** @param ReflectionClass<object>|null $declaringClass */
+    /** @param ReflectionClass<covariant object>|null $declaringClass */
     private static function matchesCallable(mixed $value, ?ReflectionClass $declaringClass): bool
     {
         if ($value instanceof Closure) {
@@ -201,7 +201,7 @@ final class TypeHints
     }
 
     /**
-     * @param ReflectionClass<object>|null $declaringClass
+     * @param ReflectionClass<covariant object>|null $declaringClass
      * @return class-string|null
      */
     private static function resolveClassName(
