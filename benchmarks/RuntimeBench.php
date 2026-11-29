@@ -28,6 +28,8 @@ namespace Componenta\DI\Benchmarks\Runtime {
     use Componenta\DI\Container;
     use Componenta\DI\ContainerFactory;
     use Componenta\DI\Exception\ResolutionException;
+    use Componenta\DI\ProxyFactory;
+    use Componenta\DI\Resolver\Target\ParameterTarget;
     use Nyholm\Psr7\ServerRequest;
     use Psr\Http\Message\ServerRequestInterface;
 
@@ -46,6 +48,34 @@ namespace Componenta\DI\Benchmarks\Runtime {
         {
             return $dependency;
         }
+    }
+
+    final class CallableArgumentTarget
+    {
+        public static function accept(callable $callback): int
+        {
+            return $callback();
+        }
+
+        private static function value(): int
+        {
+            return 1;
+        }
+    }
+
+    final class WideTarget
+    {
+        public function execute(
+            Dependency $a, Dependency $b, Dependency $c, Dependency $d,
+            Dependency $e, Dependency $f, Dependency $g, Dependency $h,
+            Dependency $i, Dependency $j, Dependency $k, Dependency $l,
+            Dependency $m, Dependency $n, Dependency $o, Dependency $p,
+        ): void {}
+    }
+
+    final class LazyTarget
+    {
+        public int $value;
     }
 
     interface Left {}
@@ -236,6 +266,31 @@ namespace Componenta\DI\Benchmarks\Runtime {
             $iterations,
         ],
     ];
+
+    if (class_exists(ParameterTarget::class)) {
+        $parameters = new \ReflectionMethod(WideTarget::class, 'execute')->getParameters();
+        $cases['parameter/wide-targets'] = [
+            static fn(): array => array_map(static fn(\ReflectionParameter $parameter): ParameterTarget => new ParameterTarget($parameter), $parameters),
+            $buildIterations,
+        ];
+        $cases['call/callable-argument'] = [
+            static fn(): mixed => $container->call([CallableArgumentTarget::class, 'accept'], ['callback' => [CallableArgumentTarget::class, 'value']]),
+            $iterations,
+        ];
+    }
+    if (class_exists(ProxyFactory::class)) {
+        $proxyFactory = new ProxyFactory();
+        $initializer = static function (LazyTarget $target): void { $target->value = 1; };
+        $backing = static fn(LazyTarget $target): LazyTarget => new LazyTarget();
+        $cases['proxy/lazy'] = [
+            static fn(): object => $proxyFactory->makeLazy(LazyTarget::class, $initializer),
+            $iterations,
+        ];
+        $cases['proxy/virtual'] = [
+            static fn(): object => $proxyFactory->makeProxy(LazyTarget::class, $backing),
+            $iterations,
+        ];
+    }
 
     printf("PHP %s, source %s\n", PHP_VERSION, $source);
     printf("%-22s %14s %14s\n", 'case', 'latency', 'operations/s');
