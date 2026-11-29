@@ -19,6 +19,7 @@ use WeakReference;
 final class ParameterDeclaration
 {
     private ?AttributePlan $emptyClosurePlan = null;
+    private ?string $attributePlanKey = null;
     public private(set) ?ReflectionParameter $borrowedMetadata;
     public readonly bool $mayHaveAttributes;
 
@@ -129,6 +130,14 @@ final class ParameterDeclaration
             // Keep an empty closure plan local to the target and its captures.
             $plans->refreshEmptyUncachedTarget();
             return $this->emptyClosurePlan ??= new AttributePlan($this->declaration, []);
+        }
+        if ($this->canCacheClassification) {
+            // The owned declaration cannot be reinitialized by an extension.
+            // Cache its identity, never the plan or its registry revision.
+            return $plans->build(
+                $this->declaration,
+                ownedParameterKey: $this->attributePlanKey ??= AttributePlans::parameterCacheKey($this->declaration),
+            );
         }
         return $plans->build($this->metadataTarget(), $this->capturedAttributes);
     }

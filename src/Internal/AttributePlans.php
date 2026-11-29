@@ -155,11 +155,13 @@ final class AttributePlans
     /**
      * @param Closure|ReflectionClass<covariant object>|ReflectionMethod|ReflectionParameter|ReflectionProperty $target
      * @param array<int,ReflectionAttribute<object>>|null $observed
+     * @param string|null $ownedParameterKey Precomputed only for a privately owned native named declaration.
      */
     public function build(
         Closure|ReflectionClass|ReflectionMethod|ReflectionParameter|ReflectionProperty $target,
         ?array $observed = null,
         ?AttributePlan $previousPlan = null,
+        ?string $ownedParameterKey = null,
     ): AttributePlan {
         $closure = null;
         $closureDeclaration = null;
@@ -168,7 +170,7 @@ final class AttributePlans
             $closureDeclaration = new ReflectionFunction($closure);
             $target = ReflectionSnapshot::target($closure);
         }
-        $key = $observed === null ? self::cacheKey($target) : null;
+        $key = $observed === null ? ($ownedParameterKey ?? self::cacheKey($target)) : null;
         $metadata = null;
         $previous = null;
         if ($key === null && ReflectionSnapshot::hasBorrowedMetadata($target)) {
@@ -663,7 +665,8 @@ final class AttributePlans
         };
     }
 
-    private static function parameterCacheKey(ReflectionParameter $parameter): ?string
+    /** @internal Identity of a native parameter declaration, not of a borrowed reflector. */
+    public static function parameterCacheKey(ReflectionParameter $parameter): ?string
     {
         $function = $parameter->getDeclaringFunction();
         if (is_closure_reflector($function)) {
