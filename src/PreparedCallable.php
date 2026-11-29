@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Componenta\DI;
 
 use Closure;
+
 use function Componenta\DI\Internal\require_public_callable;
 use function Componenta\DI\Internal\snapshot_callable_slots;
 
