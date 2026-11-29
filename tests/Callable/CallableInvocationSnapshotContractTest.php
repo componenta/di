@@ -209,3 +209,62 @@ test('custom callable resolvers receive a detached input and cannot retarget an 
         ->and($executor->call($input))->toBe('replacement:alternate')
         ->and($resolver->calls)->toBe($warm ? 3 : 2);
 })->with([false, true])->with([false, true]);
+
+final class ReleasedRouteOwner
+{
+    /** @param list<string> $events */
+    public function __construct(private array &$events) {}
+
+    public function __destruct()
+    {
+        $this->events[] = 'destructor';
+    }
+}
+
+test('callable services release replaced reference owners before the native lookup returns', function (bool $invoke): void {
+    $events = [];
+    $requested = __NAMESPACE__ . '\\ReleasedOwner_' . bin2hex(random_bytes(5));
+    $owner = $requested;
+    $method = 'first';
+    $backing = new class ([&$owner, &$method], [&$owner, &$method]) implements \Psr\Container\ContainerInterface {
+        /**
+         * @param array<array-key,mixed> $entry
+         * @param array<array-key,mixed> $peer
+         */
+        public function __construct(public array $entry, public array $peer) {}
+
+        public function has(string $id): bool
+        {
+            return $id === 'selected';
+        }
+
+        public function get(string $id): mixed
+        {
+            return $this->entry;
+        }
+    };
+    unset($owner, $method);
+    $resolver = new CallableResolver($backing);
+    [, $runtime] = (new ContainerBuilder())->assemble();
+    $executor = new \Componenta\DI\CallableExecutor($resolver, $runtime->parameters);
+    $loader = static function (string $class) use ($requested, $backing, &$events): void {
+        if ($class !== $requested) {
+            return;
+        }
+        $events[] = 'autoload';
+        $backing->entry[0] = new ReleasedRouteOwner($events);
+        $backing->entry = [];
+        $backing->peer = [];
+        $events[] = 'autoload end';
+        class_alias(StaticTarget::class, $class);
+    };
+    spl_autoload_register($loader);
+
+    try {
+        $result = $invoke ? $executor->call('selected') : ($resolver->resolve('selected'))();
+        expect($result)->toBe('first')
+            ->and($events)->toBe(['autoload', 'destructor', 'autoload end']);
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+})->with(['resolve' => false, 'invoke' => true]);

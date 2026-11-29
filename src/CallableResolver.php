@@ -97,15 +97,10 @@ class CallableResolver implements CallableResolverInterface
     {
         if (AvailableEntryLookup::has($this->container, $callable)) {
             $entry = AvailableEntryLookup::get($this->container, $callable);
-            $detachQualified = true;
-            if ($capture && is_array($entry) && !class_exists(CallableInspector::class, false)) {
-                // Preserve first-use autoload order before selecting a qualified route.
+            if (is_array($entry)) {
                 $entry = CallableInspector::snapshot($entry);
-                $detachQualified = false;
             }
-            // Ordinary service pairs need only the snapshot inside inspection.
-            // Unlike explicit array specifications there is no array fallback.
-            return self::validateCandidate($entry, $capture, $qualified, detachQualified: $detachQualified)
+            return self::validateCandidate($entry, $capture, $qualified)
                 ?? throw InvalidCallableException::forNonInvokable($callable);
         }
 
@@ -245,19 +240,9 @@ class CallableResolver implements CallableResolverInterface
      * @param array<array-key,mixed>|null $qualified
      * @return callable|null
      */
-    private static function validateCandidate(
-        mixed $candidate,
-        bool $capture,
-        ?array &$qualified,
-        bool $deferAbstractDispatch = false,
-        bool $detachQualified = false,
-    ): mixed {
+    private static function validateCandidate(mixed $candidate, bool $capture, ?array &$qualified, bool $deferAbstractDispatch = false): mixed
+    {
         if ($capture && is_array($candidate) && is_qualified_method_pair($candidate)) {
-            if ($detachQualified) {
-                // Native capture owns its input, but the executor also needs
-                // an independently owned original receiver for magic dispatch.
-                $candidate = CallableInspector::snapshot($candidate);
-            }
             $resolved = try_capture_qualified_callable($candidate, $deferAbstractDispatch);
             if ($resolved !== null) {
                 // Preserve an object named by the original pair even when a
