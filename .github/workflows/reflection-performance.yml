@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 5a60e962114d530aa830c08c5de74f26e7d1168d
+          ref: 6f46abf7f189d377df1f40d72b454496efa11200
           path: .comparison/previous
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -83,7 +83,7 @@ jobs:
         env:
           DI_BENCH_ITERATIONS: '10000'
           DI_BUILD_ITERATIONS: '250'
-          DI_BENCH_CASES: 'build/default,get/shared,make/no-arguments,make/autowire,call/reused-closure,call/fresh-closure,call/method-array,call/empty-closure,call/empty-method,call/callable-argument,parameter/wide-targets,proxy/lazy,proxy/virtual,transform/none,transform/zeroArguments,transform/one,transform/three,transform/suffix,setup/method,setup/callback,union/one,request/array-16,request/callback-16,request/dtoCallback'
+          DI_BENCH_CASES: 'build/default,get/shared,make/no-arguments,make/autowire,call/reused-closure,call/fresh-closure,call/method-array,call/empty-closure,call/empty-method,call/callable-argument,parameter/wide-targets,target/accept-class,target/accept-scalar,result/validate,callable/ordinary-pair,callable/qualified-pair,proxy/lazy,proxy/virtual,transform/none,transform/zeroArguments,transform/one,transform/three,transform/suffix,setup/method,setup/callback,union/one,request/array-16,request/callback-16,request/dtoCallback'
         run: |
           set -euo pipefail
           for round in 1 2 3; do

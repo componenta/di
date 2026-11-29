@@ -29,6 +29,8 @@ namespace Componenta\DI\Benchmarks\Runtime {
     use Componenta\DI\ContainerFactory;
     use Componenta\DI\Exception\ResolutionException;
     use Componenta\DI\ProxyFactory;
+    use Componenta\DI\Resolver\Parameter\ArrayResolver;
+    use Componenta\DI\Resolver\Parameter\ParameterResolutionContext;
     use Componenta\DI\Resolver\Target\ParameterTarget;
     use Nyholm\Psr7\ServerRequest;
     use Psr\Http\Message\ServerRequestInterface;
@@ -300,8 +302,39 @@ namespace Componenta\DI\Benchmarks\Runtime {
             static fn(): array => array_map(static fn(\ReflectionParameter $parameter): ParameterTarget => new ParameterTarget($parameter), $parameters),
             $buildIterations,
         ];
+        $namedTarget = new ParameterTarget(new \ReflectionParameter($method, 0));
+        $scalarTarget = new ParameterTarget(new \ReflectionParameter([TransformTargets::class, 'none'], 0));
+        $dependency = new Dependency();
+        $cases['target/accept-class'] = [
+            static fn(): bool => $namedTarget->accepts($dependency),
+            $iterations,
+        ];
+        $cases['target/accept-scalar'] = [
+            static fn(): bool => $scalarTarget->accepts(1),
+            $iterations,
+        ];
+        if (function_exists('Componenta\\DI\\Internal\\validate_parameter_resolution_result')) {
+            $resolver = new ArrayResolver();
+            $context = new ParameterResolutionContext();
+            $result = [0, $dependency];
+            $cases['result/validate'] = [
+                static fn(): array => \Componenta\DI\Internal\validate_parameter_resolution_result($result, $resolver, $namedTarget, $context),
+                $iterations,
+            ];
+        }
         $cases['call/callable-argument'] = [
             static fn(): mixed => $container->call([CallableArgumentTarget::class, 'accept'], ['callback' => [CallableArgumentTarget::class, 'value']]),
+            $iterations,
+        ];
+    }
+    if (function_exists('Componenta\\DI\\Internal\\is_qualified_method_pair')) {
+        $qualified = [$method[0], MethodTarget::class . '::execute'];
+        $cases['callable/ordinary-pair'] = [
+            static fn(): bool => \Componenta\DI\Internal\is_qualified_method_pair($method),
+            $iterations,
+        ];
+        $cases['callable/qualified-pair'] = [
+            static fn(): bool => \Componenta\DI\Internal\is_qualified_method_pair($qualified),
             $iterations,
         ];
     }
