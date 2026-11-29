@@ -153,7 +153,7 @@ test('prepared class acceptance observes late aliases without loading or caching
     }
 });
 
-test('prepared scalar checks preserve strict native types and integer to float widening', function (\Closure $callback): void {
+test('prepared builtin checks preserve strict native types and integer to float widening', function (\Closure $callback): void {
     $parameter = new ReflectionParameter($callback, 0);
     $target = new ParameterTarget($parameter);
     $resource = fopen('php://memory', 'r');
@@ -190,6 +190,8 @@ test('prepared scalar checks preserve strict native types and integer to float w
     'nullable string' => [static fn(?string $value): mixed => $value],
     'array' => [static fn(array $value): mixed => $value],
     'nullable array' => [static fn(?array $value): mixed => $value],
+    'mixed' => [static fn(mixed $value): mixed => $value],
+    'untyped' => [static fn($value): mixed => $value],
 ]);
 
 test('scalar targets retain their original validation with a disabled or replaced gettype builtin', function (bool $replace): void {
@@ -248,3 +250,26 @@ test('prepared scalar checks preserve the original predicate under a replaced na
     expect($process->getErrorOutput())->toBe('')
         ->and(json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR))->toBe([[true, true], [false, false], [true, true], [false, false]]);
 });
+
+test('mixed and untyped targets accept callable-shaped values without native callable discovery', function (\Closure $callback): void {
+    $target = new ParameterTarget(new ReflectionParameter($callback, 0));
+    $missing = __NAMESPACE__ . '\\MissingMixedTarget_' . bin2hex(random_bytes(5));
+    $loads = 0;
+    $loader = static function (string $class) use ($missing, &$loads): void {
+        if ($class === $missing) {
+            ++$loads;
+        }
+    };
+    spl_autoload_register($loader);
+    try {
+        expect($target->accepts([$missing, 'method']))->toBeTrue()
+            ->and($target->accepts($missing . '::method'))->toBeTrue()
+            ->and($target->accepts(null))->toBeTrue()
+            ->and($loads)->toBe(0);
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+})->with([
+    'mixed' => [static fn(mixed $value): mixed => $value],
+    'untyped' => [static fn($value): mixed => $value],
+]);

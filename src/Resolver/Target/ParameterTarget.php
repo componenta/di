@@ -47,7 +47,7 @@ final class ParameterTarget extends ParameterTargetScope
 
     /** @var ReflectionClass<object>|null */
     private readonly ?ReflectionClass $declaringClass;
-    private readonly ?string $scalarType;
+    private readonly ?string $builtinType;
     /** @var list<class-string>|null */
     private ?array $unionCandidates = null;
 
@@ -71,13 +71,13 @@ final class ParameterTarget extends ParameterTargetScope
         $this->typeNames = TypeHints::classNames($this->type, $this->declaringClass);
         // classNames() already resolved a native named type in this scope.
         $this->className = $this->type instanceof ReflectionNamedType ? ($this->typeNames[0] ?? null) : null;
-        // Precompute the native scalar name, not the acceptance result.
+        // Precompute the native builtin name, not the acceptance result.
         // Keep the same predicates as the general contextual type checker.
-        $this->scalarType = $this->className === null
+        $this->builtinType = $this->className === null
             && $this->type instanceof ReflectionNamedType
             && $this->type->isBuiltin()
             ? match ($name = $this->type->getName()) {
-                'int', 'float', 'bool', 'string', 'array' => $name,
+                'int', 'float', 'bool', 'string', 'array', 'mixed' => $name,
                 default => null,
             }
         : null;
@@ -199,10 +199,10 @@ final class ParameterTarget extends ParameterTargetScope
             return $value === null ? $this->allowsNull : is_object($value) && $value instanceof $class;
         }
 
-        $scalar = $this->scalarType;
-        if ($scalar !== null) {
+        $builtin = $this->builtinType;
+        if ($builtin !== null) {
             return ($value === null && $this->allowsNull)
-                || TypeHints::matchesBuiltin($scalar, $value);
+                || TypeHints::matchesBuiltin($builtin, $value);
         }
 
         return TypeHints::matches($this->type, $value, $this->declaringClass);
