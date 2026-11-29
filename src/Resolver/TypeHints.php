@@ -117,21 +117,7 @@ final class TypeHints
                     && $value instanceof $class;
             }
 
-            return match ($type->getName()) {
-                'mixed' => true,
-                'null' => $value === null,
-                'true' => $value === true,
-                'false' => $value === false,
-                'bool' => is_bool($value),
-                'int' => is_int($value),
-                'float' => is_float($value) || is_int($value),
-                'string' => is_string($value),
-                'array' => is_array($value),
-                'object' => is_object($value),
-                'callable' => self::matchesCallable($value, $declaringClass),
-                'iterable' => is_iterable($value),
-                default => false,
-            };
+            return self::matchesBuiltin($type->getName(), $value, $declaringClass);
         }
 
         if ($type instanceof ReflectionUnionType) {
@@ -165,6 +151,31 @@ final class TypeHints
         }
 
         return false;
+    }
+
+    /**
+     * Tests an already inspected native builtin name without rereading Reflection.
+     * The caller handles nullability before selecting this predicate.
+     * @internal
+     * @param ReflectionClass<covariant object>|null $declaringClass
+     */
+    public static function matchesBuiltin(string $name, mixed $value, ?ReflectionClass $declaringClass = null): bool
+    {
+        return match ($name) {
+            'mixed' => true,
+            'null' => $value === null,
+            'true' => $value === true,
+            'false' => $value === false,
+            'bool' => is_bool($value),
+            'int' => is_int($value),
+            'float' => is_float($value) || is_int($value),
+            'string' => is_string($value),
+            'array' => is_array($value),
+            'object' => is_object($value),
+            'callable' => self::matchesCallable($value, $declaringClass),
+            'iterable' => is_iterable($value),
+            default => false,
+        };
     }
 
     /** @param ReflectionClass<covariant object>|null $declaringClass */

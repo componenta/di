@@ -71,30 +71,16 @@ final class ParameterTarget extends ParameterTargetScope
         $this->typeNames = TypeHints::classNames($this->type, $this->declaringClass);
         // classNames() already resolved a native named type in this scope.
         $this->className = $this->type instanceof ReflectionNamedType ? ($this->typeNames[0] ?? null) : null;
-        // Use the native gettype() vocabulary only for types with a direct
-        // correspondence. All other types retain contextual TypeHints checks.
-        $scalarType = $this->className === null
+        // Precompute the native scalar name, not the acceptance result.
+        // Keep the same predicates as the general contextual type checker.
+        $this->scalarType = $this->className === null
             && $this->type instanceof ReflectionNamedType
             && $this->type->isBuiltin()
-            ? match ($this->type->getName()) {
-                'int' => 'integer',
-                'float' => 'double',
-                'bool' => 'boolean',
-                'string' => 'string',
-                'array' => 'array',
+            ? match ($name = $this->type->getName()) {
+                'int', 'float', 'bool', 'string', 'array' => $name,
                 default => null,
             }
         : null;
-        if ($scalarType !== null) {
-            // A disabled builtin can be replaced by application code. In that
-            // runtime keep the original TypeHints predicate implementation.
-            static $nativeGettype = null;
-            $nativeGettype ??= \function_exists('gettype') && new \ReflectionFunction('gettype')->isInternal();
-            if (!$nativeGettype) {
-                $scalarType = null;
-            }
-        }
-        $this->scalarType = $scalarType;
         $this->allowsNull = $reflection->allowsNull();
         $this->hasDefault = $reflection->isDefaultValueAvailable();
         $this->variadic = $reflection->isVariadic();
@@ -215,12 +201,8 @@ final class ParameterTarget extends ParameterTargetScope
 
         $scalar = $this->scalarType;
         if ($scalar !== null) {
-            if ($value === null) {
-                return $this->allowsNull;
-            }
-            $actual = \gettype($value);
-            // Native strict float parameters also accept integers.
-            return $actual === $scalar || ($actual === 'integer' && $scalar === 'double');
+            return ($value === null && $this->allowsNull)
+                || TypeHints::matchesBuiltin($scalar, $value);
         }
 
         return TypeHints::matches($this->type, $value, $this->declaringClass);

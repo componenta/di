@@ -217,3 +217,34 @@ test('scalar targets retain their original validation with a disabled or replace
     expect($process->getErrorOutput())->toBe('')
         ->and(json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR))->toBe([true, true, true, false, false]);
 })->with(['disabled' => false, 'replaced' => true]);
+
+test('prepared scalar checks preserve the original predicate under a replaced native builtin', function (): void {
+    $script = <<<'PHP'
+        function is_int(mixed $value): bool {
+            return $value === 'sentinel' || gettype($value) === 'integer';
+        }
+        require $argv[1];
+        $parameter = new ReflectionParameter(static fn(int $value): int => $value, 0);
+        $target = new \Componenta\DI\Resolver\Target\ParameterTarget($parameter);
+        $results = [];
+        foreach ([1, '1', 'sentinel', null] as $value) {
+            $results[] = [
+                $target->accepts($value),
+                \Componenta\DI\Resolver\TypeHints::matches($parameter->getType(), $value, $parameter->getDeclaringClass()),
+            ];
+        }
+        echo json_encode($results, JSON_THROW_ON_ERROR);
+        PHP;
+    $process = new \Symfony\Component\Process\Process([
+        PHP_BINARY,
+        '-n',
+        '-d',
+        'disable_functions=is_int',
+        '-r',
+        $script,
+        dirname(__DIR__, 2) . '/vendor/autoload.php',
+    ]);
+    $process->mustRun();
+    expect($process->getErrorOutput())->toBe('')
+        ->and(json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR))->toBe([[true, true], [false, false], [true, true], [false, false]]);
+});
