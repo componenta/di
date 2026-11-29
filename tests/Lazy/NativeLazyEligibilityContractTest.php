@@ -523,3 +523,47 @@ test('propertyless diagnostics release callback captures while their exception r
         ini_set('zend.exception_ignore_args', $setting);
     }
 })->with(['factory' => false, 'container' => true])->with(['ghost' => false, 'proxy' => true]);
+
+test('warm structural eligibility is shared across native lazy strategies without retaining callbacks', function (): void {
+    $factory = new ProxyFactory();
+    $class = NativeLazyEligibilityPrivateGrandchild::class;
+    $reflection = new ReflectionClass($class);
+    $alias = __NAMESPACE__ . '\\WarmNativeLazyAlias_' . bin2hex(random_bytes(5));
+    class_alias($class, $alias, false);
+    /** @var class-string<NativeLazyEligibilityPrivateGrandchild> $alias */
+    $alias = $alias;
+
+    foreach ([$class, $alias] as $requested) {
+        $captured = new stdClass();
+        $weak = WeakReference::create($captured);
+        $target = $factory->makeLazy($requested, static function (NativeLazyEligibilityPrivateGrandchild $target) use ($captured): void {
+            $captured->initialized = true;
+            $target->initialize();
+        });
+        expect($reflection->isUninitializedLazyObject($target))->toBeTrue();
+        unset($captured, $target);
+        gc_collect_cycles();
+        expect($weak->get())->toBeNull();
+
+        $target = new ProxyFactory()->makeProxy($requested, static function (NativeLazyEligibilityPrivateGrandchild $target): NativeLazyEligibilityPrivateGrandchild {
+            $backing = new NativeLazyEligibilityPrivateGrandchild();
+            $backing->initialize();
+            return $backing;
+        });
+        expect($reflection->isUninitializedLazyObject($target))->toBeTrue()
+            ->and($target->read())->toBe('initialized');
+    }
+
+    foreach ([false, true, false, true] as $proxy) {
+        try {
+            $proxy
+                ? $factory->makeProxy(NativeLazyEligibilityEmpty::class, static fn(object $target): object => $target)
+                : $factory->makeLazy(NativeLazyEligibilityEmpty::class, static function (object $target): void {});
+            Assert::fail('A warm propertyless target must remain rejected.');
+        } catch (ResolutionException $error) {
+            expect($error->serviceId)->toBe(NativeLazyEligibilityEmpty::class)
+                ->and($error->getMessage())->toContain($proxy ? 'virtual proxy' : 'lazy ghost')
+                ->and($error->getPrevious())->toBeNull();
+        }
+    }
+});

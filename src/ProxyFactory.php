@@ -72,15 +72,38 @@ final readonly class ProxyFactory implements ProxyFactoryInterface
     /** @param ReflectionClass<object> $reflection */
     private function assertSupportsLazyState(ReflectionClass $reflection, string $strategy): void
     {
-        if ($reflection->isInterface() || $reflection->isTrait() || $reflection->isAbstract() || $reflection->isEnum()) {
+        // A native class declaration cannot change its layout. Cache only
+        // the structural eligibility decision, never the reflector, callback
+        // or lazy object. Keep native allocation in charge of its own errors.
+        /** @var array<class-string, bool> $eligibility */
+        static $eligibility = [];
+        $className = $reflection->getName();
+        if ($eligibility[$className] ??= self::hasSupportedLazyState($reflection)) {
             return;
+        }
+
+        throw new ResolutionException(
+            sprintf(
+                'Cannot create native %s for class "%s": no backed instance properties; use eager construction instead.',
+                $strategy,
+                $className,
+            ),
+            serviceId: $className,
+        );
+    }
+
+    /** @param ReflectionClass<object> $reflection */
+    private static function hasSupportedLazyState(ReflectionClass $reflection): bool
+    {
+        if ($reflection->isInterface() || $reflection->isTrait() || $reflection->isAbstract() || $reflection->isEnum()) {
+            return true;
         }
 
         $hasBackedProperty = false;
         for ($current = $reflection; $current !== false; $current = $current->getParentClass()) {
             // Native allocation owns errors for unsupported internal ancestry.
             if ($current->isInternal() && $current->getName() !== stdClass::class) {
-                return;
+                return true;
             }
             if ($hasBackedProperty) {
                 continue;
@@ -95,15 +118,6 @@ final readonly class ProxyFactory implements ProxyFactoryInterface
             }
         }
 
-        if (!$hasBackedProperty) {
-            throw new ResolutionException(
-                sprintf(
-                    'Cannot create native %s for class "%s": no backed instance properties; use eager construction instead.',
-                    $strategy,
-                    $reflection->getName(),
-                ),
-                serviceId: $reflection->getName(),
-            );
-        }
+        return $hasBackedProperty;
     }
 }
