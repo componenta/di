@@ -157,3 +157,55 @@ test('callable resolution captures array routing before validation mutates refer
     'both changed' => ['both', 'replacement:alternate'],
     'receiver invalidated' => ['invalid owner', null],
 ])->with(['service call', 'service resolve', 'explicit resolve', 'standalone resolve']);
+
+
+test('custom callable resolvers receive a detached input and cannot retarget an already selected route', function (bool $reversed, bool $warm): void {
+    $original = new Target('original');
+    $owner = $original;
+    $method = 'first';
+    $input = $reversed ? [1 => &$method, 0 => &$owner] : [&$owner, &$method];
+    [$container, $runtime] = (new ContainerBuilder())
+        ->addFactory('argument-loader', static function () use (&$owner, &$method, $original): object {
+            $original->label = 'updated';
+            $owner = new Target('replacement');
+            $method = 'alternate';
+            return new \stdClass();
+        })
+        ->assemble();
+    $resolver = new class ($container, $input) extends CallableResolver {
+        /** @var array<array-key,mixed> */
+        public array $received = [];
+        public int $calls = 0;
+
+        /** @param array<array-key,mixed> $output */
+        public function __construct(\Psr\Container\ContainerInterface $container, private array $output)
+        {
+            parent::__construct($container);
+        }
+
+        public function resolve(mixed $callable): callable
+        {
+            ++$this->calls;
+            if (!is_array($callable)) {
+                throw new \LogicException('Expected the original array specification.');
+            }
+            $this->received = $callable;
+            $output = $this->output;
+            if (!is_callable($output)) {
+                throw new \LogicException('Expected a native output route.');
+            }
+            return $output;
+        }
+    };
+    $executor = new \Componenta\DI\CallableExecutor($resolver, $runtime->parameters);
+    if ($warm) {
+        expect($executor->call($input, ['dependency' => new \stdClass()]))->toBe('original:first');
+    }
+
+    expect($executor->call($input))->toBe('updated:first')
+        ->and($resolver->received)->toBe($reversed ? [1 => 'first', 0 => $original] : [$original, 'first'])
+        ->and($owner->label)->toBe('replacement')
+        ->and($method)->toBe('alternate')
+        ->and($executor->call($input))->toBe('replacement:alternate')
+        ->and($resolver->calls)->toBe($warm ? 3 : 2);
+})->with([false, true])->with([false, true]);

@@ -42,7 +42,7 @@ class CallableResolver implements CallableResolverInterface
 
             if (is_array($callable)) {
                 $callable = CallableInspector::snapshot($callable);
-                return is_public_callable($callable, deferAbstractDispatch: true) ? $callable : $this->resolveArray($callable);
+                return CallableInspector::tryInspect($callable) ?? $this->resolveArray($callable);
             }
 
             if (is_public_callable($callable)) {
@@ -252,7 +252,7 @@ class CallableResolver implements CallableResolverInterface
             return $resolved;
         }
 
-        return is_public_callable($candidate, $deferAbstractDispatch) ? $candidate : null;
+        return CallableInspector::tryInspect($candidate, $deferAbstractDispatch);
     }
 
     private static function classOrInterfaceExists(string $name): bool

@@ -2,7 +2,7 @@ name: Reflection migration performance
 
 on:
   push:
-    branches: ['refactor/unified-reflection']
+    branches: ['refactor/unified-reflection', 'refactor/unified-reflection-performance']
   workflow_dispatch:
 
 permissions:
@@ -20,6 +20,11 @@ jobs:
         with:
           ref: e4f19ab9a9f6bd18da85fc52c8d478433a32baec
           path: .comparison/baseline
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 1997d53d9977e1c3d195902e225b4d298a3087e7
+          path: .comparison/previous
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -45,21 +50,27 @@ jobs:
           set -euo pipefail
           composer config repositories.reflection-candidate '{"type":"path","url":".comparison/reflection-candidate","options":{"symlink":false,"versions":{"componenta/reflection":"3.1.0"}}}'
           composer config --working-dir=.comparison/baseline repositories.reflection-baseline '{"type":"path","url":"../reflection-baseline","options":{"symlink":false,"versions":{"componenta/reflection":"3.0.0"}}}'
+          composer config --working-dir=.comparison/previous repositories.reflection-candidate '{"type":"path","url":"../reflection-candidate","options":{"symlink":false,"versions":{"componenta/reflection":"3.1.0"}}}'
           composer update --no-interaction --prefer-dist --no-progress
           composer update --working-dir=.comparison/baseline --no-interaction --prefer-dist --no-progress
+          composer update --working-dir=.comparison/previous --no-interaction --prefer-dist --no-progress
           python3 - <<'PY'
           import json
           def packages(path):
               with open(path) as f:
                   lock = json.load(f)
               return {p["name"]: (p["version"], p.get("source", {}).get("reference")) for p in lock["packages"] + lock.get("packages-dev", []) if p["name"] != "componenta/reflection"}
-          if packages("composer.lock") != packages(".comparison/baseline/composer.lock"):
-              raise SystemExit("Dependencies differ apart from Reflection; refusing to compare.")
+          for variant in ("baseline", "previous"):
+              if packages("composer.lock") != packages(f".comparison/{variant}/composer.lock"):
+                  raise SystemExit(f"Dependencies differ apart from Reflection for {variant}; refusing to compare.")
           PY
           echo "DI baseline: $(git -C .comparison/baseline rev-parse HEAD)"
           echo "DI candidate: $(git rev-parse HEAD)"
+          echo "DI previous migration: $(git -C .comparison/previous rev-parse HEAD)"
           echo "Reflection baseline: $(git -C .comparison/reflection-baseline rev-parse HEAD)"
           echo "Reflection candidate: $(git -C .comparison/reflection-candidate rev-parse HEAD)"
+      - name: Verify candidate contracts
+        run: composer check
       - name: Compare identical runtime cases in alternating fresh processes
         shell: bash
         env:
@@ -69,15 +80,15 @@ jobs:
         run: |
           set -euo pipefail
           for round in 1 2 3; do
-            if [ "$((round % 2))" -eq 1 ]; then
-              order="baseline candidate"
-            else
-              order="candidate baseline"
-            fi
+            case "$round" in
+              1) order="baseline previous candidate" ;;
+              2) order="previous candidate baseline" ;;
+              3) order="candidate baseline previous" ;;
+            esac
             for variant in $order; do
               root="$GITHUB_WORKSPACE"
-              if [ "$variant" = baseline ]; then
-                root="$root/.comparison/baseline"
+              if [ "$variant" != candidate ]; then
+                root="$root/.comparison/$variant"
               fi
               COMPONENTA_DI_BENCH_AUTOLOAD="$root/vendor/autoload.php" \
               COMPONENTA_DI_BENCH_SOURCE="$root/src" \
@@ -97,10 +108,10 @@ jobs:
                   for case in expected:
                       samples[case].append(float(parsed[case]))
               return samples
-          baseline, candidate = read("baseline"), read("candidate")
-          print("Case | Baseline ns | Candidate ns | Change | Baseline range ns | Candidate range ns")
+          baseline, previous, candidate = read("baseline"), read("previous"), read("candidate")
+          print("Case | Baseline ns | Previous ns | Candidate ns | vs baseline | vs previous | Ranges (baseline; previous; candidate)")
           for case in expected:
-              a, b = baseline[case], candidate[case]
-              old, new = statistics.median(a), statistics.median(b)
-              print(f"{case:24s} {old:10.1f} {new:10.1f} {(new / old - 1) * 100:+7.2f}% [{min(a):.1f}, {max(a):.1f}] [{min(b):.1f}, {max(b):.1f}]")
+              a, p, b = baseline[case], previous[case], candidate[case]
+              old, middle, new = statistics.median(a), statistics.median(p), statistics.median(b)
+              print(f"{case:24s} {old:10.1f} {middle:10.1f} {new:10.1f} {(new / old - 1) * 100:+7.2f}% {(new / middle - 1) * 100:+7.2f}% [{min(a):.1f}, {max(a):.1f}] [{min(p):.1f}, {max(p):.1f}] [{min(b):.1f}, {max(b):.1f}]")
           PY

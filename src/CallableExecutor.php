@@ -46,9 +46,13 @@ final class CallableExecutor implements CallableExecutorInterface
     {
         $qualified = null;
         try {
-            $source = is_array($callable) ? CallableInspector::snapshot($callable) : $callable;
             $resolver = $this->callableResolver;
-            if ($resolver::class === CallableResolver::class
+            $builtIn = $resolver::class === CallableResolver::class;
+            // The exact built-in resolver owns both the input and result route
+            // slots before any application lookup. A custom implementation
+            // must still receive and return independently owned slots.
+            $source = !$builtIn && is_array($callable) ? CallableInspector::snapshot($callable) : $callable;
+            if ($builtIn
                 && (is_string($source) || (is_array($source) && is_qualified_method_pair($source)))
             ) {
                 [$resolved, $qualified] = CallableInvocationResolver::resolve($resolver, $source);
@@ -56,7 +60,9 @@ final class CallableExecutor implements CallableExecutorInterface
                 $resolved = $resolver->resolve($source);
             }
             if (is_array($resolved)) {
-                $resolved = snapshot_callable_slots($resolved);
+                if (!$builtIn) {
+                    $resolved = snapshot_callable_slots($resolved);
+                }
                 if (is_qualified_method_pair($resolved)) {
                     $qualified = $resolved;
                     $resolved = try_capture_qualified_callable($resolved, deferAbstractDispatch: false)
