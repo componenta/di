@@ -16,10 +16,10 @@ use Componenta\DI\Resolver\Parameter\ParameterResolutionContext;
 use Componenta\DI\Resolver\Parameter\ParameterResolverInterface;
 use Componenta\DI\Resolver\Target\ParameterTarget;
 use Componenta\DI\Tests\Support\ContainerBuilder;
-use Componenta\Validation\ContextInterface;
-use Componenta\Validation\Error\ErrorMessageCollectorInterface;
-use Componenta\Validation\Exception\ValidationExceptionInterface;
+use Componenta\Validation\Exception\ValidationException;
 use Componenta\Validation\Provider\ValidationProviderInterface;
+use Componenta\Validation\Rule\Required;
+use Componenta\Validation\Validator;
 use Componenta\Validation\ValidatorInterface;
 use DomainException;
 use Nyholm\Psr7\ServerRequest;
@@ -32,7 +32,6 @@ use Throwable;
 
 final class ForeignDiFailure extends RuntimeException {}
 final class ForeignNotFoundFailure extends RuntimeException implements NotFoundExceptionInterface {}
-final class SyntheticValidationFailure extends RuntimeException implements ValidationExceptionInterface {}
 
 final readonly class ThrowingParameterResolver implements ParameterResolverInterface
 {
@@ -120,26 +119,13 @@ final readonly class ValidationEnvelope
     ) {}
 }
 
-final readonly class ThrowingValidator implements ValidatorInterface
-{
-    public function __construct(private SyntheticValidationFailure $failure) {}
-
-    /** @param iterable<array-key,mixed> $data */
-    public function validate(
-        iterable $data,
-        ?ContextInterface $context = null,
-    ): true|ErrorMessageCollectorInterface {
-        throw $this->failure;
-    }
-}
-
 final readonly class ThrowingValidationProvider implements ValidationProviderInterface
 {
-    public function __construct(private SyntheticValidationFailure $failure) {}
+    public function __construct(private ValidatorInterface $validator) {}
 
     public function provide(string $entryId): ?ValidatorInterface
     {
-        return $entryId === ValidationDto::class ? new ThrowingValidator($this->failure) : null;
+        return $entryId === ValidationDto::class ? $this->validator : null;
     }
 }
 
@@ -363,9 +349,16 @@ test('has and get preserve failures while checking external ownership', function
 });
 
 test('request validation failures are preserved as the cause of a parameter ResolutionException', function (): void {
-    $cause = new SyntheticValidationFailure('validation failure');
+    $rejection = (new Validator(['name' => new Required()]))->validate(['name' => '']);
+    if ($rejection === true) {
+        throw new RuntimeException('Expected the required rule to reject an empty name.');
+    }
+
+    $cause = new ValidationException($rejection, 'validation failure');
+    $validator = $this->createMock(ValidatorInterface::class);
+    $validator->expects($this->once())->method('validate')->willThrowException($cause);
     $container = (new ContainerBuilder())
-        ->addService(ValidationProviderInterface::class, new ThrowingValidationProvider($cause))
+        ->addService(ValidationProviderInterface::class, new ThrowingValidationProvider($validator))
         ->build();
     $request = (new ServerRequest('POST', '/'))->withParsedBody(['name' => 'Ada']);
 

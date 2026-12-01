@@ -37,10 +37,9 @@ use Componenta\DI\Attribute\UploadedFile;
 use Componenta\DI\Exception\RequestParameterSourceConflictException;
 use Componenta\DI\Exception\ResolutionException;
 use Componenta\DI\Tests\Support\ContainerBuilder;
-use Componenta\Validation\ContextInterface;
-use Componenta\Validation\Error\ErrorMessageCollectorInterface;
 use Componenta\Validation\Provider\ValidationProviderInterface;
 use Componenta\Validation\ValidatorInterface;
+use PHPUnit\Framework\MockObject\MockObject;
 use Nyholm\Psr7\ServerRequest;
 use Nyholm\Psr7\Stream;
 use Nyholm\Psr7\UploadedFile as RequestUpload;
@@ -138,19 +137,27 @@ final class StampProvider implements CasterProviderInterface, CasterInterface
     }
 }
 
-final class ValidationProvider implements ValidationProviderInterface, ValidatorInterface
+final class ValidationProvider implements ValidationProviderInterface
 {
     /** @var list<array<array-key,mixed>> */
     public array $seen = [];
     public bool $reject = false;
 
+    private readonly ValidatorInterface $validator;
+
+    public function __construct(ValidatorInterface&MockObject $validator)
+    {
+        $this->validator = $validator;
+        $validator->method('validate')->willReturnCallback($this->recordValidation(...));
+    }
+
     public function provide(string $entryId): ?ValidatorInterface
     {
-        return $entryId === MappedValue::class ? $this : null;
+        return $entryId === MappedValue::class ? $this->validator : null;
     }
 
     /** @param iterable<array-key,mixed> $data */
-    public function validate(iterable $data, ?ContextInterface $context = null): true|ErrorMessageCollectorInterface
+    private function recordValidation(iterable $data): true
     {
         $this->seen[] = is_array($data) ? $data : iterator_to_array($data);
         if ($this->reject) {
@@ -268,8 +275,8 @@ test('warmed mapping plans read current provider bindings and validate raw data 
     foreach ([null, new CacheControlRule()] as $rule) {
         $first = new StampProvider('first:');
         $second = new StampProvider('second:');
-        $validation = new ValidationProvider();
-        $replacement = new ValidationProvider();
+        $validation = new ValidationProvider($this->createMock(ValidatorInterface::class));
+        $replacement = new ValidationProvider($this->createMock(ValidatorInterface::class));
         $container = builder($rule)
             ->addServices(['caster.first' => $first, 'caster.second' => $second, ValidationProviderInterface::class => $validation])
             ->addAlias(CasterProviderInterface::class, 'caster.first')

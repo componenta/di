@@ -10,8 +10,6 @@ use Componenta\DI\Attribute\RequestDataSource;
 use Componenta\DI\Exception\ResolutionException;
 use Componenta\DI\Tests\Support\ContainerBuilder;
 use Componenta\DI\Tests\Support\TestCasterProvider;
-use Componenta\Validation\ContextInterface;
-use Componenta\Validation\Error\ErrorMessageCollectorInterface;
 use Componenta\Validation\Provider\ValidationProviderInterface;
 use Componenta\Validation\ValidatorInterface;
 use Nyholm\Psr7\ServerRequest;
@@ -184,34 +182,11 @@ test('MapRequest can merge selected request attributes without exposing all attr
 });
 
 test('MapRequest validates raw transport data before transformations', function (): void {
-    $validator = new class () implements ValidatorInterface {
-        /** @var list<array<string, mixed>> */
-        private array $validated = [];
-
-        /** @param iterable<array-key,mixed> $data */
-        public function validate(
-            iterable $data,
-            ?ContextInterface $context = null,
-        ): true|ErrorMessageCollectorInterface {
-            $values = is_array($data) ? $data : iterator_to_array($data);
-            $record = [];
-            foreach ($values as $key => $value) {
-                if (!is_string($key)) {
-                    throw new \LogicException('Expected mapped request data to use string keys.');
-                }
-                $record[$key] = $value;
-            }
-
-            $this->validated[] = $record;
-            return true;
-        }
-
-        /** @return list<array<string,mixed>> */
-        public function validated(): array
-        {
-            return $this->validated;
-        }
-    };
+    $validator = $this->createMock(ValidatorInterface::class);
+    $validator->expects($this->once())
+        ->method('validate')
+        ->with($this->identicalTo(['raw' => '7']))
+        ->willReturn(true);
     $validation = new class ($validator) implements ValidationProviderInterface {
         public function __construct(private readonly ValidatorInterface $validator) {}
 
@@ -238,8 +213,6 @@ test('MapRequest validates raw transport data before transformations', function 
         ): RequestMappingContractDto => $dto,
         [ServerRequestInterface::class => $request],
     );
-
-    expect($validator->validated())->toBe([['raw' => '7']]);
 });
 
 test('MapRequest applies optional renames and atomic key swaps', function (): void {

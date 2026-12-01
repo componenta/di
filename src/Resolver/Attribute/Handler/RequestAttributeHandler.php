@@ -32,6 +32,7 @@ use Componenta\DI\Resolver\Target\ParameterTarget;
 use Componenta\Validation\Context;
 use Componenta\Validation\ContextInterface;
 use Componenta\Validation\Provider\ValidationProviderInterface;
+use Componenta\Validation\ValidationEnforcer;
 use Psr\Http\Message\ServerRequestInterface;
 use ReflectionIntersectionType;
 use ReflectionNamedType;
@@ -245,7 +246,17 @@ final readonly class RequestAttributeHandler implements ParameterAttributeHandle
         if ($typeName === null || $this->validationProvider === null) {
             return;
         }
-        $this->validationProvider->provide($typeName)?->validate(
+        $validator = $this->validationProvider->provide($typeName);
+        if ($validator === null) {
+            return;
+        }
+
+        if (class_exists(ValidationEnforcer::class)) {
+            (new ValidationEnforcer($validator))->enforce($data);
+            return;
+        }
+
+        $validator->validate(
             $data,
             new Context([ContextInterface::THROW_ON_FAILURE_ATTRIBUTE => true]),
         );

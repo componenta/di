@@ -12,8 +12,6 @@ use Componenta\DI\Attribute\QueryParam;
 use Componenta\DI\Attribute\SetUp;
 use Componenta\DI\Exception\RequestParameterSourceConflictException;
 use Componenta\DI\Tests\Support\ContainerBuilder;
-use Componenta\Validation\ContextInterface;
-use Componenta\Validation\Error\ErrorMessageCollectorInterface;
 use Componenta\Validation\Provider\ValidationProviderInterface;
 use Componenta\Validation\ValidatorInterface;
 use Nyholm\Psr7\ServerRequest;
@@ -80,18 +78,8 @@ test('request validation provider added after an initial miss is observed withou
         [ServerRequestInterface::class => $request],
     );
 
-    $validator = new class () implements ValidatorInterface {
-        public int $validations = 0;
-
-        /** @param iterable<array-key,mixed> $data */
-        public function validate(
-            iterable $data,
-            ?ContextInterface $context = null,
-        ): true|ErrorMessageCollectorInterface {
-            ++$this->validations;
-            return true;
-        }
-    };
+    $validator = $this->createMock(ValidatorInterface::class);
+    $validator->expects($this->once())->method('validate')->willReturn(true);
     $provider = new class ($validator) implements ValidationProviderInterface {
         public function __construct(private readonly ValidatorInterface $validator) {}
 
@@ -109,8 +97,7 @@ test('request validation provider added after an initial miss is observed withou
     );
 
     expect($first)->toBe('first')
-        ->and($second)->toBe('second')
-        ->and($validator->validations)->toBe(1);
+        ->and($second)->toBe('second');
 });
 
 test('request caster provider replacement is observed without rebuilding the container', function (): void {
