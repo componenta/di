@@ -52,8 +52,13 @@ final class MutationFallback implements UncoveredSubscriber
             try {
                 foreach ($batch as $test) {
                     $process = $this->process($test);
-                    $process->start();
-                    $running[] = [$test, $process];
+                    try {
+                        $process->start();
+                        $running[] = [$test, $process];
+                    } catch (ProcessTimedOutException) {
+                        $this->primed[$test->getId()] = MutationTestResult::Timeout;
+                        $this->report($test->getId(), $process);
+                    }
                 }
                 while ($running !== []) {
                     foreach ($running as $index => [$test, $process]) {
@@ -94,7 +99,14 @@ final class MutationFallback implements UncoveredSubscriber
             return;
         }
         $process = $this->process($event->test);
-        $process->start();
+        try {
+            $process->start();
+        } catch (ProcessTimedOutException) {
+            $this->report($event->test->getId(), $process);
+            $event->test->updateResult(MutationTestResult::Timeout);
+            return;
+        }
+
         $event->test->updateResult($this->finish($event->test, $process));
     }
 
