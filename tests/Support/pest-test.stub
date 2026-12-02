@@ -1,13 +1,27 @@
 <?php
 
-use Pest\PendingCalls\TestCall;
-use Pest\Support\HigherOrderTapProxy;
-use PHPUnit\Framework\TestCase;
+namespace Pest\PendingCalls {
+    final class TestCall {}
+}
 
-/**
- * Pest binds a running test closure to its generated PHPUnit test case.
- *
- * @param-closure-this TestCase $closure
- * @return ($description is string ? TestCall : HigherOrderTapProxy|TestCall)
- */
-function test(?string $description = null, ?\Closure $closure = null): HigherOrderTapProxy|TestCall {}
+namespace Pest\Support {
+    final class HigherOrderTapProxy {}
+}
+
+namespace PHPUnit\Framework {
+    abstract class TestCase {}
+}
+
+namespace {
+    use Pest\PendingCalls\TestCall;
+    use Pest\Support\HigherOrderTapProxy;
+    use PHPUnit\Framework\TestCase;
+
+    /**
+     * Pest binds a running test closure to its generated PHPUnit test case.
+     *
+     * @param-closure-this TestCase $closure
+     * @return ($description is string ? TestCall : HigherOrderTapProxy|TestCall)
+     */
+    function test(?string $description = null, ?\Closure $closure = null): HigherOrderTapProxy|TestCall {}
+}
