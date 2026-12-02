@@ -5,6 +5,8 @@ parameters:
         - tests
     bootstrapFiles:
         - tests/bootstrap.php
+    stubFiles:
+        - tests/Support/pest-test.stub
     additionalConstructors:
         - Componenta\DI\Internal\ContainerEntryOperations::assemble
     treatPhpDocTypesAsCertain: false
