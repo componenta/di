@@ -20,17 +20,21 @@ final class Client
 }
 final class NoConstructor {}
 
-test('ClassDefinition rejects unused configured arguments', function (ClassDefinition $definition): void {
+test('ClassDefinition rejects unused configured arguments', function (string $class, array $params, bool $configure): void {
+    /** @var class-string $class */
+    $definition = ClassDefinition::create($class);
+    $definition = $configure ? $definition->call('configure', $params) : $definition->constructor($params);
+
     expect(function () use ($definition): void {
         $di = (new ContainerBuilder())->addDefinition('client', $definition)->build();
         $di->get('client');
     })->toThrow(InvalidConfigurationException::class);
 })->with([
-    'constructor typo' => [ClassDefinition::create(Client::class)->constructor(['timout' => 5])],
-    'constructor extra position' => [ClassDefinition::create(Client::class)->constructor([0 => 5, 1 => 10])],
-    'method typo' => [ClassDefinition::create(Client::class)->call('configure', ['lable' => 'explicit'])],
-    'method extra position' => [ClassDefinition::create(Client::class)->call('configure', [0 => 'explicit', 1 => 'extra'])],
-    'no constructor' => [ClassDefinition::create(NoConstructor::class)->constructor(['unused' => 5])],
+    'constructor typo' => [Client::class, ['timout' => 5], false],
+    'constructor extra position' => [Client::class, [0 => 5, 1 => 10], false],
+    'method typo' => [Client::class, ['lable' => 'explicit'], true],
+    'method extra position' => [Client::class, [0 => 'explicit', 1 => 'extra'], true],
+    'no constructor' => [NoConstructor::class, ['unused' => 5], false],
 ]);
 
 test('ClassDefinition permits unused runtime arguments and skips overridden configured references', function (): void {

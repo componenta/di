@@ -49,7 +49,12 @@ final class NativeOmissionDefinitionProduct
     }
 }
 
-test('unknown definition arguments identify the complete constructor or method and argument keys', function (ClassDefinition $definition, string $target): void {
+test('unknown definition arguments identify the complete constructor or method and argument keys', function (string $class, bool $configure, string $target): void {
+    /** @var class-string $class */
+    $params = ['unknown' => 'first', 7 => 'second'];
+    $definition = $configure
+        ? ClassDefinition::create($class)->call('configure', $params)
+        : new ClassDefinition($class, $params);
     $container = (new ContainerBuilder())->addDefinition('product', $definition)->build();
 
     try {
@@ -60,18 +65,9 @@ test('unknown definition arguments identify the complete constructor or method a
             ->and($exception->getPrevious())->toBeNull();
     }
 })->with([
-    [
-        new ClassDefinition(ArgumentDiagnosticProduct::class, ['unknown' => 'first', 7 => 'second']),
-        ArgumentDiagnosticProduct::class . '::__construct()',
-    ],
-    [
-        ClassDefinition::create(ArgumentDiagnosticProduct::class)->call('configure', ['unknown' => 'first', 7 => 'second']),
-        ArgumentDiagnosticProduct::class . '::configure()',
-    ],
-    [
-        new ClassDefinition(ArgumentDiagnosticEmpty::class, ['unknown' => 'first', 7 => 'second']),
-        'a class without a constructor',
-    ],
+    [ArgumentDiagnosticProduct::class, false, ArgumentDiagnosticProduct::class . '::__construct()'],
+    [ArgumentDiagnosticProduct::class, true, ArgumentDiagnosticProduct::class . '::configure()'],
+    [ArgumentDiagnosticEmpty::class, false, 'a class without a constructor'],
 ]);
 
 test('definition variadics resolve configured references but keep runtime values literal', function (bool $positional): void {
