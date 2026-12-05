@@ -76,7 +76,7 @@ test('mutation generation rebuilds stale artifacts while retaining prior scores'
 });
 
 test('the mutation gate requires an installed substitution and a valid worker outcome', function (
-    bool $validOutcome,
+    bool $throwsAfterSubstitution,
     bool $emptySuite,
     string $diagnostic,
 ): void {
@@ -97,7 +97,7 @@ test('the mutation gate requires an installed substitution and a valid worker ou
         $replacement = $directory . '/replacement.php';
         if ($emptySuite) {
             $replacement = $source;
-        } elseif ($validOutcome) {
+        } elseif ($throwsAfterSubstitution) {
             file_put_contents($replacement, '<?php throw new RuntimeException("WORKER_REACHED_SUBSTITUTION");');
         }
         $mutation = new Mutation(new SplFileInfo($source, '', ''), 'startup', 'fixture', 1, 1, '', $replacement);
@@ -126,20 +126,21 @@ test('the mutation gate requires an installed substitution and a valid worker ou
         $path = $directory . '/report.json';
         $reporter = new MutationReport($root, $path, workers: $workers);
         $event = new FinishMutationSuite($suite);
-        if ($validOutcome) {
-            $reporter->notify($event);
-        } else {
-            expect(fn() => $reporter->notify($event))->toThrow(RuntimeException::class, 'worker startup');
-        }
+        expect(fn() => $reporter->notify($event))->toThrow(RuntimeException::class, 'worker startup');
         $report = json_decode((string) file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
         if (!is_array($report)) {
             throw new RuntimeException('Expected a mutation report object.');
         }
-        expect($report['complete'])->toBe($validOutcome)
-            ->and($report['pest_score'])->toBe($validOutcome ? 100 : null)
-            ->and($report['worker_failures'] ?? [])->toBe($validOutcome ? [] : ['startup'])
-            ->and($report['worker_failure_details'] ?? [])->toBe($validOutcome ? [] : [
-                'startup' => ['reason' => 'startup_record_missing', 'exit_code' => null, 'signal' => null],
+        expect($report['complete'])->toBeFalse()
+            ->and($report['pest_score'])->toBeNull()
+            ->and($report['score_without_timeouts'])->toBeNull()
+            ->and($report['worker_failures'] ?? [])->toBe(['startup'])
+            ->and($report['worker_failure_details'] ?? [])->toBe([
+                'startup' => [
+                    'reason' => $throwsAfterSubstitution ? 'shutdown_record_missing' : 'startup_record_missing',
+                    'exit_code' => null,
+                    'signal' => null,
+                ],
             ]);
     } finally {
         if ($parentDirectory === false) {
@@ -194,6 +195,23 @@ test('covered mutations require a valid worker termination', function (string $s
         $suite->repository->add($mutation);
         $test = array_values($suite->repository->all())[0]->tests()[0];
 
+        $fixture = $directory . '/MutationWorkerFixtureTest.php';
+        file_put_contents($fixture, <<<'PHP'
+            <?php
+
+            use PHPUnit\Framework\TestCase;
+
+            final class MutationWorkerFixtureTest extends TestCase
+            {
+                public function testReturnedValue(): void
+                {
+                    $source = getenv('PEST_MUTATION_TESTING');
+                    self::assertIsString($source);
+                    self::assertSame(42, require $source);
+                }
+            }
+            PHP);
+
         $workers = new MutationWorkerCheck($directory . '/workers');
         $workers->start();
         $worker = <<<'PHP'
@@ -208,22 +226,33 @@ test('covered mutations require a valid worker termination', function (string $s
             $source = getenv('PEST_MUTATION_TESTING');
             \Pest\Mutate\Support\StreamWrapper::start($source, getenv('PEST_MUTATION_FILE'));
             \Componenta\DI\Tests\Support\MutationWorkerCheck::acknowledgeStartup();
-            $value = require $source;
-            \Pest\Mutate\Support\StreamWrapper::disable();
             match ($scenario) {
                 'signal' => posix_kill(getmypid(), SIGKILL),
                 'signal-on-shutdown' => register_shutdown_function(static fn() => posix_kill(getmypid(), SIGKILL)),
+                'exit-on-shutdown' => register_shutdown_function(static fn() => exit(1)),
                 'timeout' => sleep(10),
                 default => null,
             };
-            \PHPUnit\Framework\Assert::assertSame(42, $value);
+            $testExitCode = new \PHPUnit\TextUI\Application()->run([
+                'phpunit',
+                '--no-configuration',
+                '--no-coverage',
+                '--do-not-cache-result',
+                $argv[3],
+            ]);
+            \Pest\Mutate\Support\StreamWrapper::disable();
+            \Componenta\DI\Tests\Support\MutationWorkerCheck::acknowledgeCompletion(
+                \PHPUnit\TestRunner\TestResult\Facade::result()->numberOfTestsRun(),
+                $testExitCode,
+            );
+            exit($testExitCode);
             PHP;
         $configuration = new ConfigurationRepository();
         $configuration->cliConfiguration->fromArguments(['--path=' . $source]);
         expect($test->start(
             [$source => [1 => ['P\\Tests\\Fixture::__pest_evaluable_sample']]],
             $configuration->mergedConfiguration(),
-            [PHP_BINARY, '-r', $worker, '--', $root . '/tests/bootstrap.php', $scenario],
+            [PHP_BINARY, '-r', $worker, '--', $root . '/tests/bootstrap.php', $scenario, $fixture],
         ))->toBeTrue();
         while (!$test->hasFinished()) {
             usleep(1000);
@@ -255,6 +284,7 @@ test('covered mutations require a valid worker termination', function (string $s
             expect($details)->toBe(match ($scenario) {
                 'no-startup-record' => ['reason' => 'startup_record_missing', 'exit_code' => 2, 'signal' => null],
                 'no-shutdown-record' => ['reason' => 'shutdown_record_missing', 'exit_code' => 1, 'signal' => null],
+                'exit-on-shutdown' => ['reason' => 'completion_exit_mismatch', 'exit_code' => 1, 'signal' => null],
                 default => null,
             });
         }
@@ -277,6 +307,7 @@ test('covered mutations require a valid worker termination', function (string $s
     'assertion failure' => ['assertion', 100, 'tested'],
     'exit before startup confirmation' => ['no-startup-record', null, 'worker_failure'],
     'shutdown without confirmation' => ['no-shutdown-record', null, 'worker_failure'],
+    'exit changed after a passing test' => ['exit-on-shutdown', null, 'worker_failure'],
     'signal during fixture' => ['signal', null, 'worker_failure'],
     'signal during shutdown' => ['signal-on-shutdown', null, 'worker_failure'],
     'timeout' => ['timeout', 100, 'timeout'],

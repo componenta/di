@@ -7,7 +7,6 @@ namespace Componenta\DI\Tests\Support;
 use Pest\Mutate\MutationTest;
 use Pest\Mutate\Plugins\Mutate;
 use Pest\Mutate\Support\MutationTestResult;
-use PHPUnit\TestRunner\TestResult\Facade as TestResultFacade;
 use ReflectionProperty;
 use RuntimeException;
 use Symfony\Component\Filesystem\Filesystem;
@@ -18,9 +17,13 @@ final class MutationWorkerCheck
 {
     public const string ENVIRONMENT_KEY = 'COMPONENTA_DI_MUTATION_WORKERS';
 
-    private const string SHUTDOWN_SUFFIX = '.shutdown';
+    private const string SHUTDOWN_SUFFIX = '.shutdown-';
+
+    private const array TEST_EXIT_CODES = [0, 1, 2];
 
     private static ?string $startupRecord = null;
+
+    private static ?int $completedExitCode = null;
 
     /** @var array<string,int>|null */
     private ?array $ready = null;
@@ -67,17 +70,28 @@ final class MutationWorkerCheck
             throw new RuntimeException('Cannot record mutation worker startup.');
         }
         self::$startupRecord = $record;
+        self::$completedExitCode = null;
         register_shutdown_function(static function () use ($record): void {
-            // Bootstrap and test failures can still reach PHP shutdown.
-            if (self::$startupRecord === $record && !rename($record, $record . self::SHUTDOWN_SUFFIX)) {
+            $exitCode = self::$completedExitCode;
+            if (self::$startupRecord === $record && $exitCode !== null
+                && !rename($record, $record . self::SHUTDOWN_SUFFIX . $exitCode)
+            ) {
                 throw new RuntimeException('Cannot record mutation worker shutdown.');
             }
         });
     }
 
-    public static function discardEmptyRun(): void
+    public static function acknowledgeCompletion(int $testsRun, int $exitCode): void
     {
-        if (self::$startupRecord === null || TestResultFacade::result()->numberOfTestsRun() !== 0) {
+        if (self::$startupRecord === null) {
+            return;
+        }
+
+        if ($testsRun > 0) {
+            // A bootstrap error can reach PHP shutdown without completing any test.
+            if (in_array($exitCode, self::TEST_EXIT_CODES, true)) {
+                self::$completedExitCode = $exitCode;
+            }
             return;
         }
         if (!unlink(self::$startupRecord)) {
@@ -89,7 +103,8 @@ final class MutationWorkerCheck
     /** @return array{reason:string,exit_code:?int,signal:?int}|null */
     public function consumeOutcome(MutationTest $test): ?array
     {
-        $timedOut = $test->result() === MutationTestResult::Timeout;
+        $result = $test->result();
+        $timedOut = $result === MutationTestResult::Timeout;
         $process = $timedOut ? null : $this->primaryProcess($test);
         if ($process?->hasBeenSignaled()) {
             return self::failure('process_signaled', $process, $process->getTermSignal());
@@ -100,25 +115,38 @@ final class MutationWorkerCheck
             return self::failure('source_unavailable', $process);
         }
         $this->ready ??= array_count_values(array_map(
-            static fn(string $name): string => explode('.', $name, 2)[0]
-                . (str_ends_with($name, self::SHUTDOWN_SUFFIX) ? self::SHUTDOWN_SUFFIX : ''),
+            static function (string $name): string {
+                $parts = explode('.', $name, 3);
+                return $parts[0] . (isset($parts[2]) ? '.' . $parts[2] : '');
+            },
             scandir($this->directory, SCANDIR_SORT_NONE) ?: [],
         ));
         $startupKey = self::key($source, $mutation->modifiedSourcePath);
-        $key = $startupKey;
-        // A timeout can use a startup record so a completed run can use its shutdown record.
-        if (!$timedOut || ($this->ready[$key] ?? 0) === 0) {
-            $key .= self::SHUTDOWN_SUFFIX;
+        $started = ($this->ready[$startupKey] ?? 0) > 0;
+        // Consume a timeout's startup record first so another run can claim its completed record.
+        if ($timedOut && $started) {
+            --$this->ready[$startupKey];
+            return null;
         }
-        $remaining = $this->ready[$key] ?? 0;
-        if ($remaining === 0) {
-            $started = ($this->ready[$startupKey] ?? 0) > 0;
 
-            return self::failure($started ? 'shutdown_record_missing' : 'startup_record_missing', $process);
+        $actualExitCode = $process?->getExitCode();
+        $foundCompletion = false;
+        foreach (self::TEST_EXIT_CODES as $exitCode) {
+            $key = $startupKey . self::SHUTDOWN_SUFFIX . $exitCode;
+            if (($this->ready[$key] ?? 0) > 0) {
+                $foundCompletion = true;
+                if ($timedOut || (($process === null || $exitCode === $actualExitCode)
+                    && ($exitCode === 0) === ($result === MutationTestResult::Untested))) {
+                    --$this->ready[$key];
+                    return null;
+                }
+            }
         }
-        $this->ready[$key] = $remaining - 1;
 
-        return null;
+        return self::failure(
+            $foundCompletion ? 'completion_exit_mismatch' : ($started ? 'shutdown_record_missing' : 'startup_record_missing'),
+            $process,
+        );
     }
 
     private function primaryProcess(MutationTest $test): ?Process

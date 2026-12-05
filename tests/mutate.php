@@ -7,6 +7,7 @@ use Pest\Kernel;
 use Pest\Mutate\Support\StreamWrapper;
 use Pest\Panic;
 use Pest\TestSuite;
+use PHPUnit\TestRunner\TestResult\Facade as TestResultFacade;
 use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\Console\Output\ConsoleOutput;
 
@@ -119,7 +120,7 @@ try {
     }
     $status = $kernel->handle($arguments, $arguments);
     if (class_exists(MutationWorkerCheck::class, false)) {
-        MutationWorkerCheck::discardEmptyRun();
+        MutationWorkerCheck::acknowledgeCompletion(TestResultFacade::result()->numberOfTestsRun(), $status);
     }
     exit($status);
 } catch (Throwable $error) {
