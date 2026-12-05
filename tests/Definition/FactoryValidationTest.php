@@ -189,3 +189,34 @@ test('ClassDefinition validates target eligibility and configured method visibil
         ClassDefinition::create(DefinitionMethodTarget::class)->call('hidden'),
     )->build())->toThrow(InvalidConfigurationException::class);
 });
+
+final class Preview
+{
+    public static function RendererOutput(): object
+    {
+        return new \stdClass();
+    }
+}
+
+final class PreviewRenderer
+{
+    public static function Output(string $context): object
+    {
+        return (object) ['context' => $context];
+    }
+}
+
+test('factory declarations retain independent signature validation', function (): void {
+    // The two declarations have the same concatenated class and method names.
+    $preview = (new ContainerBuilder())
+        ->addFactory('preview', [Preview::class, 'RendererOutput'])
+        ->build();
+    expect($preview->make('preview'))->toBeInstanceOf(\stdClass::class);
+
+    expect(fn() => (new ContainerBuilder())
+        ->addFactory('renderer', [PreviewRenderer::class, 'Output'])
+        ->build())->toThrow(
+            InvalidConfigurationException::class,
+            'Factory "renderer" parameter #1 ($context) type "string" is incompatible',
+        );
+});

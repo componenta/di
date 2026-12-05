@@ -29,7 +29,7 @@ final class Incrementer
     }
 }
 
-final class Uppercaser
+final class Capitalizer
 {
     public function format(string $label): string
     {
@@ -50,6 +50,6 @@ test('cached argument plans remain specific to each callable signature', functio
         ->and($container->call($first, ['number' => 7]))->toBe(8);
 })->with([
     'functions' => [__NAMESPACE__ . '\\increment', __NAMESPACE__ . '\\uppercase'],
-    'same method name in different classes' => [[new Incrementer(), 'format'], [new Uppercaser(), 'format']],
-    'invokable objects of different classes' => [new Incrementer(), new Uppercaser()],
+    'same method name in classes with equal-length names' => [[new Incrementer(), 'format'], [new Capitalizer(), 'format']],
+    'invokable objects of different classes' => [new Incrementer(), new Capitalizer()],
 ]);
