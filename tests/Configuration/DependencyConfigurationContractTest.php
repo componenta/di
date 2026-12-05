@@ -110,7 +110,7 @@ test(
         'Attribute definition specification must be an instance, callable, non-empty service id or [service-id, method]',
     ],
     'invalid attribute definition after valid instance' => [
-        [ConfigKey::ATTRIBUTE_DEFINITIONS => [
+        fn(): array => [ConfigKey::ATTRIBUTE_DEFINITIONS => [
             new \Componenta\DI\Attribute\Composition\AttributeDefinition(DependencyConfigurationMarker::class),
             new \stdClass(),
         ]],
