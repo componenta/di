@@ -12,8 +12,15 @@ use Componenta\Config\ContainerValue;
 use Componenta\Config\Environment;
 use Componenta\Config\EnvironmentEntry;
 use Componenta\Config\LazyValue;
+use Componenta\DI\Attribute\Config as ConfigDescriptor;
+use Componenta\DI\Attribute\Env as EnvDescriptor;
+use Componenta\DI\Exception\ResolutionException;
+use Componenta\DI\Resolver\Entry\SetUp\ConfigUnwrapper;
 use Componenta\DI\Resolver\Entry\SetUp\ContainerValueUnwrapper;
+use Componenta\DI\Resolver\Entry\SetUp\EnvUnwrapper;
 use Componenta\DI\Tests\Support\ContainerBuilder;
+use LogicException;
+use Psr\Container\ContainerInterface;
 use ReflectionFunction;
 use stdClass;
 
@@ -47,6 +54,35 @@ test('setup value unwrapping leaves unsupported values unchanged', function (mix
     expect($unwrapper->supports($value))->toBeFalse()
         ->and($unwrapper->unwrap($value, 'argument'))->toBe($value);
 })->with([null, 'literal', 7, [['nested' => 'data']], new stdClass()]);
+
+test('standalone setup descriptors preserve their contracts when configuration has the wrong type', function (): void {
+    $id = 'COMPONENTA_DI_TEST_SETUP_VALUE';
+    $wrongConfig = (object) ['environment' => new Environment([$id => 'fixture environment value'])];
+    $container = new class ($wrongConfig) implements ContainerInterface {
+        public function __construct(private readonly object $config) {}
+
+        public function get(string $id): object
+        {
+            if (!$this->has($id)) {
+                throw new LogicException('Expected the setup configuration lookup.');
+            }
+            return $this->config;
+        }
+
+        public function has(string $id): bool
+        {
+            return $id === Config::class;
+        }
+    };
+    $config = new ConfigUnwrapper($container);
+    $environment = new EnvUnwrapper($container);
+
+    expect(fn() => $config->unwrap(new ConfigDescriptor('setting'), 'argument'))
+        ->toThrow(ResolutionException::class, 'Container entry')
+        ->and($environment->unwrap(new EnvDescriptor($id, 'explicit default'), 'argument'))->toBe('explicit default')
+        ->and(fn() => $environment->unwrap(new EnvDescriptor($id), 'argument'))
+        ->toThrow(ResolutionException::class, 'configuration is unavailable');
+});
 
 test('setup environment descriptors convert according to the declared parameter type', function (Closure $signature, mixed $raw, mixed $expected): void {
     $container = (new ContainerBuilder(new Config([], new Environment([]))))->build();
