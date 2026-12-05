@@ -11,6 +11,7 @@ use Componenta\DI\Exception\InvalidConfigurationException;
 use Componenta\DI\Exception\MutationRetirementException;
 use Componenta\DI\Tests\Support\ContainerBuilder;
 use Fiber;
+use InvalidArgumentException;
 use LogicException;
 use Psr\Container\ContainerInterface;
 use Throwable;
@@ -323,11 +324,27 @@ test('every registration mutation completes invalidation before retired wrappers
         if (!$error instanceof MutationRetirementException) {
             throw new LogicException('Expected committed mutation.');
         }
-        expect($error->id)->toBe($id)->and($error->causes)->toBe([$cause]);
+        expect($error->id)->toBe($id)
+            ->and($error->causes)->toBe([$cause])
+            ->and($error->getPrevious())->toBe($cause)
+            ->and($error->getMessage())->toContain($id === null ? 'The DI mutation committed' : sprintf('id "%s"', $id));
     } finally {
         Wrapper::$retire = null;
     }
 })->with(['set', 'alias', 'delegator', 'external']);
+
+test('retirement diagnostics reject invalid cause collections', function (array $causes, string $message): void {
+    $create = static function () use ($causes): MutationRetirementException {
+        // @phpstan-ignore argument.type (Exercise the native validation of a malformed cause list.)
+        return new MutationRetirementException(id: null, causes: $causes);
+    };
+
+    expect($create)->toThrow(InvalidArgumentException::class, $message);
+})->with([
+    'empty' => [[], 'non-empty ordered list'],
+    'non-list' => [[0 => new LogicException('First cause.'), 2 => new LogicException('Second cause.')], 'non-empty ordered list'],
+    'non-throwable' => [[new LogicException('First cause.'), 'second is not a cause'], 'must implement Throwable'],
+]);
 
 test('a nested mutation from retirement remains current after the outer failure', function (): void {
     [$container, $mutate] = mutationScenario('set');
