@@ -11,6 +11,7 @@ use Componenta\DI\Exception\DelegatorException;
 use Componenta\DI\Exception\ExceptionInterface;
 use Componenta\DI\Exception\InvalidConfigurationException;
 use Componenta\DI\Exception\NotFoundException;
+use Componenta\DI\Exception\RequestParameterSourceConflictException;
 use Componenta\DI\Exception\ResolutionException;
 use Componenta\DI\Resolver\Parameter\ParameterResolutionContext;
 use Componenta\DI\Resolver\Parameter\ParameterResolverInterface;
@@ -166,6 +167,27 @@ function exceptionFrom(callable $operation): Throwable
 
     throw new RuntimeException('Expected operation to throw.');
 }
+
+test('request source diagnostics include the constructor context available at detection', function (
+    ?string $parameter,
+    string $context,
+): void {
+    $error = new RequestParameterSourceConflictException(
+        dtoClass: ExceptionResolutionTarget::class,
+        key: 'input_label',
+        source: MapRequestPayload::class,
+        parameter: $parameter,
+    );
+
+    expect($error->dtoClass)->toBe(ExceptionResolutionTarget::class)
+        ->and($error->key)->toBe('input_label')
+        ->and($error->source)->toBe(MapRequestPayload::class)
+        ->and($error->parameter)->toBe($parameter)
+        ->and($error->getMessage())->toContain('input_label', MapRequestPayload::class, $context . ExceptionResolutionTarget::class);
+})->with([
+    'whole constructor' => [null, 'while constructing '],
+    'known parameter' => ['value', 'for $value of '],
+]);
 
 test('foreign parameter resolver failures normalize identically for make and call', function (): void {
     $cause = new ForeignDiFailure('parameter failure');
