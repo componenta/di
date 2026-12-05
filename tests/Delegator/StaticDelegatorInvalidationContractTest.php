@@ -10,6 +10,7 @@ use Componenta\DI\Resolver\Entry\EntryParameters;
 use Componenta\DI\Resolver\Entry\EntryResolverInterface;
 use Componenta\DI\Tests\Support\ContainerBuilder;
 use LogicException;
+use Psr\Container\ContainerInterface;
 
 final readonly class Product
 {
@@ -188,6 +189,35 @@ test('late native method arrays retain shared results unless a delegate consumes
     'independent second delegate' => 'independent',
     'second delegate uses the owner' => 'uses-owner',
 ]);
+
+test('rebuilding an ordinary native delegation keeps its late owner independent', function (): void {
+    $owner = __NAMESPACE__ . '\\SelectedNativeOwner_' . bin2hex(random_bytes(5));
+    $container = (new ContainerBuilder())->addService('product', new Product('base'))->build();
+    $container->delegator('product', [$owner, 'fromClass']);
+    class_alias(LateRouteDecorator::class, $owner);
+    expect($container->get('product'))->toEqual(new Product('base:static'));
+
+    $container->delegator('product', static fn(Product $entry): Product => new Product($entry->value . ':second'));
+    $external = new class () implements ContainerInterface {
+        /** @var list<string> */
+        public array $queries = [];
+
+        public function get(string $id): mixed
+        {
+            throw new LogicException('This provider reports no entries.');
+        }
+
+        public function has(string $id): bool
+        {
+            $this->queries[] = $id;
+            return false;
+        }
+    };
+    $container->addContainer($external);
+
+    expect($external->queries)->not->toContain($owner)
+        ->and($container->get('product'))->toEqual(new Product('base:static:second'));
+});
 
 test('standalone native method pairs ignore owner replacement unless another delegator uses that owner', function (
     ?string $custom,
