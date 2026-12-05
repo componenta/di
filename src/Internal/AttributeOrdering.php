@@ -82,7 +82,7 @@ final class AttributeOrdering
 
         $ordered = [];
         while (!$ready->isEmpty()) {
-            [, $next] = $ready->extract();
+            $next = $ready->extract()[1];
             $ordered[] = $usages[$next];
             foreach ($edges[$next] ?? [] as $to => $_) {
                 if (--$indegree[$to] === 0) {

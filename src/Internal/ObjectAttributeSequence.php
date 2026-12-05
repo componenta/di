@@ -168,10 +168,8 @@ final class ObjectAttributeSequence
             foreach ($this->companions as $index => $companions) {
                 AttributeExecutionOrder::assertCompanionsUnchanged($plans[$index], $companions);
             }
-            foreach ($inactive as $usage) {
-                if (!$this->materializeInactivePredecessor($usage, $owners[spl_object_id($usage)], $revision)) {
-                    continue 2;
-                }
+            if (!$this->materializeInactivePredecessors($inactive, $owners, $revision)) {
+                continue;
             }
             $this->plans = $plans;
             $this->ordered = array_values($ordered);
@@ -215,6 +213,21 @@ final class ObjectAttributeSequence
             break;
         }
         return $ordered;
+    }
+
+    /**
+     * @param list<AttributeUsage> $inactive
+     * @param array<int,int> $owners
+     */
+    private function materializeInactivePredecessors(array $inactive, array $owners, int $revision): bool
+    {
+        foreach ($inactive as $usage) {
+            if (!$this->materializeInactivePredecessor($usage, $owners[spl_object_id($usage)], $revision)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function materializeInactivePredecessor(AttributeUsage $usage, int $owner, int $revision): bool

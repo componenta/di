@@ -387,7 +387,7 @@ final class BootstrapResolutionGuard
         do {
             $missing = array_values(array_filter($pending, self::isUnavailable(...)));
             $changed = $changed || $missing !== $pending;
-            [, $observed] = $this->targets->observeAttributeQueries(
+            $observed = $this->targets->observeAttributeQueries(
                 $target,
                 static fn(ParameterTarget $observedTarget) => self::assertParameterSelection(
                     $observedTarget,
@@ -395,7 +395,7 @@ final class BootstrapResolutionGuard
                     $resolvers,
                     declarationsChanged: $changed,
                 ),
-            );
+            )[1];
             $pending = $observed === [] ? $missing : array_values(array_unique([...$missing, ...$observed], SORT_STRING));
         } while (self::declarationsChanged($pending));
 

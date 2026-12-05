@@ -82,7 +82,7 @@ final readonly class AttributeParameterExecution
         $pendingAttributes = [];
         $companions = [];
         $sourceChecks = [];
-        while (true) {
+        do {
             $revision = $this->plans->refreshAvailability();
             $plan = $declaration->attributePlan($this->plans);
             AttributeExecutionOrder::assertPrefix($plan, $processed);
@@ -104,6 +104,7 @@ final readonly class AttributeParameterExecution
                 ));
             }
 
+            $currentRevision = $revision;
             foreach ($plan->usages as $usage) {
                 $handler = $usage->definition->handler;
                 if (isset($processed[$usage->declarationOrder])
@@ -113,11 +114,12 @@ final readonly class AttributeParameterExecution
                 }
 
                 $attribute = self::materialize($usage, $pendingAttributes);
-                if ($this->plans->refreshAvailability() !== $revision) {
+                $currentRevision = $this->plans->refreshAvailability();
+                if ($currentRevision !== $revision) {
                     // A constructor can reveal a predecessor or a different input
                     // policy. Recompose before dispatch without reconstructing it.
                     $pendingAttributes[$usage->declarationOrder] = [$usage, $attribute];
-                    continue 2;
+                    break;
                 }
                 $beforeConsumption?->__invoke();
                 $processed[$usage->declarationOrder] = $usage;
@@ -180,11 +182,10 @@ final readonly class AttributeParameterExecution
                 }
                 if ($currentRevision !== $revision) {
                     // Keep the resolved source and refresh only the remaining handlers.
-                    continue 2;
+                    break;
                 }
             }
-            break;
-        }
+        } while ($currentRevision !== $revision);
 
         return [
             'result' => $value->resolved ? [$target->position, $value->value] : null,

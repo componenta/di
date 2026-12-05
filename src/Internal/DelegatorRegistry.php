@@ -248,7 +248,8 @@ final class DelegatorRegistry
                 if ($lookup !== null) {
                     $dependencies = $lookup->dependencies;
                     // Exact string bindings can override the currently selected callable.
-                    foreach ($this->raw[$id] as ['delegator' => $specification]) {
+                    foreach ($this->raw[$id] as $registration) {
+                        $specification = $registration['delegator'];
                         if (is_string($specification)) {
                             $dependencies[$specification] = true;
                         }
