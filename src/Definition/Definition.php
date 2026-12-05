@@ -11,7 +11,7 @@ final class Definition
      * Factory callables may declare any 0/1/2-argument prefix compatible with
      * the runtime `(ContainerValue, array)` invocation ABI.
      *
-     * @param callable $factory
+     * @param callable|array{0:non-empty-string|object,1:non-empty-string} $factory
      */
     public static function factory(callable|array $factory): FactoryDefinition
     {

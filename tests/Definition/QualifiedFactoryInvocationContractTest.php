@@ -125,7 +125,7 @@ test('factory definition entry points emit the qualified callable diagnostic onc
     });
 
     try {
-        // @phpstan-ignore argument.type, argument.type (PHP accepts the deprecated qualified array.)
+        // PHP accepts the deprecated qualified array.
         $definition = $facade ? Definition::factory(factory: $route) : new FactoryDefinition(value: $route);
     } finally {
         restore_error_handler();

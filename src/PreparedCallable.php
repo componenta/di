@@ -25,7 +25,7 @@ final readonly class PreparedCallable
     /** @var callable */
     public mixed $callable;
 
-    /** @param callable $callable */
+    /** @param callable|array{0:non-empty-string|object,1:non-empty-string} $callable */
     public function __construct(callable|array $callable)
     {
         // Native callable parameter validation can autoload before this body.
@@ -33,9 +33,8 @@ final readonly class PreparedCallable
         if (is_array($callable)) {
             $callable = snapshot_callable_slots($callable);
         }
-        $this->callable = $callable instanceof Closure
-            ? $callable
-            : require_public_callable($callable);
+        // @phpstan-ignore argument.type (The native parameter validates the detached route, including unresolved class names.)
+        $this->callable = $callable instanceof Closure ? $callable : require_public_callable($callable);
     }
 
     public function __invoke(mixed ...$arguments): mixed

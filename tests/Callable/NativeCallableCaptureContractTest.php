@@ -125,12 +125,12 @@ test('native callable capture preserves the original autoload failure without re
                 throw new \LogicException('The missing function must have valid callable syntax.');
             }
             try {
-                Closure::fromCallable($missing);
+                $unexpected = Closure::fromCallable($missing);
+                throw new \LogicException('The nested capture returned ' . get_debug_type($unexpected) . ' for a missing function.');
             } catch (TypeError $error) {
                 $cause = $error;
                 throw $error;
             }
-            throw new \LogicException('The nested capture must reject its missing function.');
         }
         $cause = $kind === 'type error' ? new TypeError('Autoload type failure.') : new DomainException('Autoload failure.');
         throw $cause;

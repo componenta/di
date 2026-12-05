@@ -18,7 +18,7 @@ final readonly class ProxyFactory implements ProxyFactoryInterface
     /**
      * @template T of object
      * @param class-string<T> $class
-     * @param callable(T): void $initializer
+     * @param (callable(T): void)|array{0:non-empty-string|object,1:non-empty-string} $initializer
      * @return T
      */
     public function makeLazy(string $class, callable|array $initializer): object
@@ -46,7 +46,7 @@ final readonly class ProxyFactory implements ProxyFactoryInterface
     /**
      * @template TProxy of object
      * @param class-string<TProxy> $class
-     * @param callable(TProxy): object $factory
+     * @param (callable(TProxy): object)|array{0:non-empty-string|object,1:non-empty-string} $factory
      * @return TProxy
      */
     public function makeProxy(string $class, callable|array $factory): object

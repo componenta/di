@@ -73,7 +73,7 @@ test('native lazy adapters select callable arrays before autoload can rebind the
     spl_autoload_register($loader);
     try {
         $factory = new ProxyFactory();
-        // @phpstan-ignore argument.type, argument.type (The late native callable is established by autoload.)
+        // The late native callable is established by autoload.
         $object = $proxy ? $factory->makeProxy(Product::class, $route) : $factory->makeLazy(Product::class, $route);
         $reflection = new ReflectionClass(Product::class);
         expect($reflection->isUninitializedLazyObject($object))->toBeTrue()
@@ -89,7 +89,6 @@ test('native lazy adapters select callable arrays before autoload can rebind the
 test('invalid lazy callbacks retain their native argument-error boundary', function (bool $proxy): void {
     $factory = new ProxyFactory();
     $invalid = [Original::class, 'missing'];
-    // @phpstan-ignore argument.type, argument.type (Intentionally invalid native callable.)
     expect(fn() => $proxy ? $factory->makeProxy(Product::class, $invalid) : $factory->makeLazy(Product::class, $invalid))
         ->toThrow(TypeError::class);
 
@@ -103,7 +102,6 @@ test('invalid lazy callbacks retain their native argument-error boundary', funct
     spl_autoload_register($loader);
     try {
         try {
-            // @phpstan-ignore argument.type, argument.type (Intentionally unresolved native callable.)
             $proxy ? $factory->makeProxy(Product::class, [$name, 'create']) : $factory->makeLazy(Product::class, [$name, 'initialize']);
             \PHPUnit\Framework\Assert::fail('Expected the original application exception.');
         } catch (RuntimeException $error) {

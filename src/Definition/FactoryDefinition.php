@@ -23,12 +23,13 @@ final readonly class FactoryDefinition implements DefinitionInterface
     /** @var callable */
     public mixed $value;
 
-    /** @param callable $value */
+    /** @param callable|array{0:non-empty-string|object,1:non-empty-string} $value */
     public function __construct(callable|array $value)
     {
         // The array branch defers callable validation until its slots are copied.
         if (is_array($value)) {
             $detached = snapshot_callable_slots($value);
+            // @phpstan-ignore argument.type (The native parameter validates the detached route, including unresolved class names.)
             $this->value = require_public_callable($detached);
         } else {
             $this->value = $value;
