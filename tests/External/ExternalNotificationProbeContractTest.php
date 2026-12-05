@@ -351,6 +351,63 @@ test('registration inspects only unfinished reads that a candidate could take ov
     }
 })->with(['ordinary registration', 'current external owner', 'ownership failure']);
 
+final class CaseDecorator
+{
+    public static function lower(string $value): string
+    {
+        return strtolower($value);
+    }
+
+    public static function upper(string $value): string
+    {
+        return strtoupper($value);
+    }
+}
+
+test('registration reuses ordinary provider answers across lookup modes', function (): void {
+    $lower = CaseDecorator::class . '::lower';
+    $di = (new ContainerBuilder())
+        ->addServices(['value' => $lower, 'decorated' => 'Example'])
+        ->addFactory('consumer', sourceProduct(...))
+        ->build();
+    $di->delegator('decorated', 'value');
+    $earlier = new Provider();
+    $earlier->entries = ['source' => 'read source'];
+    $candidate = new Provider();
+    $candidate->entries = ['value' => CaseDecorator::class . '::upper'];
+
+    $earlierChecks = $candidateChecks = 0;
+    $earlier->onGet = static function (string $id) use ($di, $lower, $earlier, $candidate, &$earlierChecks, &$candidateChecks): void {
+        if ($id !== 'source') {
+            return;
+        }
+        $earlier->onGet = null;
+        expect($di->get('value'))->toBe($lower);
+        $earlier->onHas = static function (string $id) use (&$earlierChecks): void {
+            if ($id === 'value') {
+                ++$earlierChecks;
+            }
+        };
+        $candidate->onHas = static function (string $id) use (&$candidateChecks): void {
+            if ($id === 'value') {
+                ++$candidateChecks;
+            }
+        };
+
+        try {
+            $di->addContainer($candidate);
+        } finally {
+            $earlier->onHas = $candidate->onHas = null;
+        }
+    };
+    $di->addContainer($earlier);
+
+    expect($di->get('consumer'))->toEqual(new Product('read source'))
+        ->and($earlierChecks)->toBeLessThanOrEqual(2)
+        ->and($candidateChecks)->toBe(1)
+        ->and($di->get('decorated'))->toBe('EXAMPLE');
+});
+
 test('ownership probes do not add their own reads to the retrieval registration checklist', function (): void {
     $di = (new ContainerBuilder())
         ->addService('value', 'before')
