@@ -183,6 +183,30 @@ test('attribute lookup retains ambiguity when a later probe reveals two equally 
     }
 })->with(['cold metadata' => false, 'warm metadata' => true]);
 
+test('an unavailable attribute waits for a new lookup before retrying discovery', function (): void {
+    $registry = new AttributeDefinitionRegistry();
+    $definition = new AttributeDefinition(SpecificMarker::class);
+    $registry->register($definition);
+    $registry->register(new AttributeDefinition(UnrelatedMarker::class));
+
+    /** @var class-string $attribute */
+    $attribute = __NAMESPACE__ . '\\DeferredUntilNextLookup_' . bin2hex(random_bytes(5));
+    $attempts = 0;
+    $loader = static function (string $requested) use ($attribute, &$attempts): void {
+        if ($requested === $attribute && ++$attempts === 3) {
+            class_alias(SpecificMarker::class, $requested);
+        }
+    };
+    spl_autoload_register($loader);
+
+    try {
+        expect($registry->definition($attribute))->toBeNull()->and($attempts)->toBe(2);
+        expect($registry->definition($attribute))->toBe($definition)->and($attempts)->toBe(3);
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+});
+
 test('attribute lookup terminates while an unregistered class remains unavailable', function (bool $customRule): void {
     $target = fixture();
     $container = container([
