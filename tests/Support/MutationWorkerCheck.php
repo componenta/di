@@ -86,46 +86,59 @@ final class MutationWorkerCheck
         self::$startupRecord = null;
     }
 
-    public function consumeOutcome(MutationTest $test): bool
+    /** @return array{reason:string,exit_code:?int,signal:?int}|null */
+    public function consumeOutcome(MutationTest $test): ?array
     {
         $timedOut = $test->result() === MutationTestResult::Timeout;
-        if (!$timedOut && $this->wasSignaled($test)) {
-            return false;
+        $process = $timedOut ? null : $this->primaryProcess($test);
+        if ($process?->hasBeenSignaled()) {
+            return self::failure('process_signaled', $process, $process->getTermSignal());
         }
         $mutation = $test->mutation;
         $source = $mutation->file->getRealPath();
         if ($source === false) {
-            return false;
+            return self::failure('source_unavailable', $process);
         }
         $this->ready ??= array_count_values(array_map(
             static fn(string $name): string => explode('.', $name, 2)[0]
                 . (str_ends_with($name, self::SHUTDOWN_SUFFIX) ? self::SHUTDOWN_SUFFIX : ''),
             scandir($this->directory, SCANDIR_SORT_NONE) ?: [],
         ));
-        $key = self::key($source, $mutation->modifiedSourcePath);
+        $startupKey = self::key($source, $mutation->modifiedSourcePath);
+        $key = $startupKey;
         // A timeout can use a startup record so a completed run can use its shutdown record.
         if (!$timedOut || ($this->ready[$key] ?? 0) === 0) {
             $key .= self::SHUTDOWN_SUFFIX;
         }
         $remaining = $this->ready[$key] ?? 0;
         if ($remaining === 0) {
-            return false;
+            $started = ($this->ready[$startupKey] ?? 0) > 0;
+
+            return self::failure($started ? 'shutdown_record_missing' : 'startup_record_missing', $process);
         }
         $this->ready[$key] = $remaining - 1;
-        return true;
+
+        return null;
     }
 
-    private function wasSignaled(MutationTest $test): bool
+    private function primaryProcess(MutationTest $test): ?Process
     {
         // Fallback runs manage their own process and reject unexpected signals there.
         if (!$this->primaryProcess->isInitialized($test)) {
-            return false;
+            return null;
         }
         $process = $this->primaryProcess->getValue($test);
         if (!$process instanceof Process) {
             throw new RuntimeException('Cannot inspect the primary mutation worker with this version of Pest.');
         }
-        return $process->hasBeenSignaled();
+
+        return $process;
+    }
+
+    /** @return array{reason:string,exit_code:?int,signal:?int} */
+    private static function failure(string $reason, ?Process $process, ?int $signal = null): array
+    {
+        return ['reason' => $reason, 'exit_code' => $process?->getExitCode(), 'signal' => $signal];
     }
 
     private static function key(string $source, string $override): string

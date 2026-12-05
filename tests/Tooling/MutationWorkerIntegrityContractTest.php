@@ -137,7 +137,10 @@ test('the mutation gate requires an installed substitution and a valid worker ou
         }
         expect($report['complete'])->toBe($validOutcome)
             ->and($report['pest_score'])->toBe($validOutcome ? 100 : null)
-            ->and($report['worker_failures'] ?? [])->toBe($validOutcome ? [] : ['startup']);
+            ->and($report['worker_failures'] ?? [])->toBe($validOutcome ? [] : ['startup'])
+            ->and($report['worker_failure_details'] ?? [])->toBe($validOutcome ? [] : [
+                'startup' => ['reason' => 'startup_record_missing', 'exit_code' => null, 'signal' => null],
+            ]);
     } finally {
         if ($parentDirectory === false) {
             putenv($key);
@@ -196,6 +199,9 @@ test('covered mutations require a valid worker termination', function (string $s
         $worker = <<<'PHP'
             require $argv[1];
             $scenario = $argv[2];
+            if ($scenario === 'no-startup-record') {
+                exit(2);
+            }
             if ($scenario === 'no-shutdown-record') {
                 register_shutdown_function(static fn() => exit(1));
             }
@@ -222,7 +228,7 @@ test('covered mutations require a valid worker termination', function (string $s
         while (!$test->hasFinished()) {
             usleep(1000);
         }
-        expect(glob($directory . '/workers/*'))->toHaveCount(1);
+        expect(glob($directory . '/workers/*'))->toHaveCount($scenario === 'no-startup-record' ? 0 : 1);
 
         $path = $directory . '/report.json';
         $reporter = new MutationReport($directory, $path, workers: $workers);
@@ -241,6 +247,17 @@ test('covered mutations require a valid worker termination', function (string $s
             ->and($report)->toHaveKey('outcomes.0.file', 'source.php')
             ->and($report)->toHaveKey('outcomes.0.result', $outcome)
             ->and($report['worker_failures'] ?? [])->toBe($score === null ? ['primary'] : []);
+        $failureDetails = $report['worker_failure_details'] ?? [];
+        $details = is_array($failureDetails) ? ($failureDetails['primary'] ?? null) : null;
+        if (str_starts_with($scenario, 'signal')) {
+            expect($details)->toHaveKey('reason', 'process_signaled')->toHaveKey('signal', SIGKILL);
+        } else {
+            expect($details)->toBe(match ($scenario) {
+                'no-startup-record' => ['reason' => 'startup_record_missing', 'exit_code' => 2, 'signal' => null],
+                'no-shutdown-record' => ['reason' => 'shutdown_record_missing', 'exit_code' => 1, 'signal' => null],
+                default => null,
+            });
+        }
     } finally {
         $container->add(TelemetryRepository::class, $parentTelemetry);
         if ($parentDirectory === false) {
@@ -258,6 +275,7 @@ test('covered mutations require a valid worker termination', function (string $s
 })->with([
     'unchanged fixture' => ['pass', 0, 'untested'],
     'assertion failure' => ['assertion', 100, 'tested'],
+    'exit before startup confirmation' => ['no-startup-record', null, 'worker_failure'],
     'shutdown without confirmation' => ['no-shutdown-record', null, 'worker_failure'],
     'signal during fixture' => ['signal', null, 'worker_failure'],
     'signal during shutdown' => ['signal-on-shutdown', null, 'worker_failure'],

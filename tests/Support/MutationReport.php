@@ -33,6 +33,7 @@ final readonly class MutationReport implements FinishMutationSuiteSubscriber
         $files = [];
         $outcomes = [];
         $workerFailures = [];
+        $workerFailureDetails = [];
         foreach ($event->mutationSuite->repository->all() as $collection) {
             foreach ($collection->tests() as $test) {
                 $mutation = $test->mutation;
@@ -41,12 +42,13 @@ final readonly class MutationReport implements FinishMutationSuiteSubscriber
                 $files[$file] ??= ['sha256' => hash_file('sha256', $source) ?: null];
                 $duration = $test->duration();
                 $result = $test->result();
-                $workerFailed = $this->workers !== null
-                    && $result !== MutationTestResult::None
-                    && $result !== MutationTestResult::Uncovered
-                    && !$this->workers->consumeOutcome($test);
-                if ($workerFailed) {
+                $workerFailure = match ($result) {
+                    MutationTestResult::None, MutationTestResult::Uncovered => null,
+                    default => $this->workers?->consumeOutcome($test),
+                };
+                if ($workerFailure !== null) {
                     $workerFailures[] = $test->getId();
+                    $workerFailureDetails[$test->getId()] = $workerFailure;
                 }
                 $outcomes[] = [
                     'id' => $test->getId(),
@@ -54,7 +56,7 @@ final readonly class MutationReport implements FinishMutationSuiteSubscriber
                     'line' => $mutation->startLine,
                     'end_line' => $mutation->endLine,
                     'mutator' => $mutation->mutator,
-                    'result' => $workerFailed ? 'worker_failure' : $result->value,
+                    'result' => $workerFailure !== null ? 'worker_failure' : $result->value,
                     'diff' => $formatter->format($mutation->diff),
                     'duration_seconds' => $duration > 0 ? $duration : null,
                     'duration_unavailable_reason' => $duration > 0 ? null : match ($result) {
@@ -100,6 +102,7 @@ final readonly class MutationReport implements FinishMutationSuiteSubscriber
         ];
         if ($workerFailures !== []) {
             $report['worker_failures'] = $workerFailures;
+            $report['worker_failure_details'] = $workerFailureDetails;
         }
 
         new Filesystem()->dumpFile(
@@ -111,12 +114,16 @@ final readonly class MutationReport implements FinishMutationSuiteSubscriber
             // failed replacements in CI logs without requiring an artifact download.
             foreach ($outcomes as $outcome) {
                 if ($outcome['result'] === 'worker_failure') {
+                    $details = $workerFailureDetails[$outcome['id']];
                     fwrite(STDERR, sprintf(
-                        "Mutation worker failure: %s:%d %s (ID: %s)\n",
+                        "Mutation worker failure: %s:%d %s (ID: %s, reason: %s, exit: %s, signal: %s)\n",
                         $outcome['file'],
                         $outcome['line'],
                         $outcome['mutator'],
                         $outcome['id'],
+                        $details['reason'],
+                        $details['exit_code'] ?? 'unknown',
+                        $details['signal'] ?? 'none',
                     ));
                 }
             }
