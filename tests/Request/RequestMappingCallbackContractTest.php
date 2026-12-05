@@ -320,8 +320,8 @@ test('old three-argument request handlers map legacy and null-callback attribute
         ->and(Calls::$callbacks)->toBe(0)
         ->and(Calls::$constructors)->toBe(1);
 })->with([
-    'legacy source' => [new MapQueryString(['given' => 'displayName'])],
-    'explicit null callback' => [new MapRequest(
+    'legacy source' => [fn(): MapQueryString => new MapQueryString(['given' => 'displayName'])],
+    'explicit null callback' => [fn(): MapRequest => new MapRequest(
         sources: [RequestDataSource::Query],
         map: ['given' => 'displayName'],
         afterMap: null,

@@ -84,12 +84,12 @@ test('specialized request mappers merge only selected shared sources with their 
 
     expect($mapper->extract($request))->toBe(['route' => null, 'upload' => $upload, ...$own]);
 })->with([
-    [new SelectedCookieSources(), ['cookie' => 'cookie-data']],
-    [new SelectedHeaderSources(), ['X-Trace' => 'first, second']],
-    [new SelectedQuerySources(), ['query' => 'query-data']],
-    [new SelectedPayloadSources(), ['body' => 'body-data']],
-    [new SelectedServerSources(), ['server' => 'server-data']],
-    [new SelectedUploadSources(), []],
+    [fn(): RequestDataExtractorInterface => new SelectedCookieSources(), ['cookie' => 'cookie-data']],
+    [fn(): RequestDataExtractorInterface => new SelectedHeaderSources(), ['X-Trace' => 'first, second']],
+    [fn(): RequestDataExtractorInterface => new SelectedQuerySources(), ['query' => 'query-data']],
+    [fn(): RequestDataExtractorInterface => new SelectedPayloadSources(), ['body' => 'body-data']],
+    [fn(): RequestDataExtractorInterface => new SelectedServerSources(), ['server' => 'server-data']],
+    [fn(): RequestDataExtractorInterface => new SelectedUploadSources(), []],
 ]);
 
 test('wildcard shared selectors include every request attribute and upload', function (): void {
@@ -107,8 +107,8 @@ test('a wildcard cannot be combined with individual shared source selectors', fu
     expect(fn() => $mapper->extract(new ServerRequest('GET', '/')))
         ->toThrow(InvalidArgumentException::class, $message);
 })->with([
-    [new InvalidAttributeSources(), 'Request attribute wildcard must be the only selector.'],
-    [new InvalidUploadSources(), 'Uploaded-file wildcard must be the only selector.'],
+    [fn(): RequestDataExtractorInterface => new InvalidAttributeSources(), 'Request attribute wildcard must be the only selector.'],
+    [fn(): RequestDataExtractorInterface => new InvalidUploadSources(), 'Uploaded-file wildcard must be the only selector.'],
 ]);
 
 test('the built-in uploaded-files attribute resolves the request upload tree through call', function (): void {
