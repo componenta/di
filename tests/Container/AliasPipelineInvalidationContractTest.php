@@ -6,6 +6,7 @@ namespace Componenta\DI\Tests\Container\AliasPipelineInvalidationContract;
 
 use Componenta\DI\Definition\Definition;
 use Componenta\DI\Exception\CircularDependencyException;
+use Componenta\DI\Internal\AliasResolver;
 use Componenta\DI\Tests\Support\ContainerBuilder;
 use Fiber;
 use LogicException;
@@ -221,3 +222,30 @@ test('a suspended alias only loses its result when the source value changes', fu
             ->and($container->get('source'))->toEqual(new Entry('old:canonical'));
     }
 })->with(['canonical pipeline changed' => false, 'source replaced' => true]);
+
+test('alias families preserve declaration order and bounded lookup across a retarget', function (): void {
+    $aliases = new AliasResolver([
+        'leaf-a' => 'parent-a',
+        'parent-a' => 'family',
+        'parent-b' => 'family',
+        'leaf-b' => 'parent-b',
+    ]);
+    $family = $aliases->affectedIds('family');
+    expect(array_keys($family))->toBe(['leaf-a', 'parent-a', 'parent-b', 'leaf-b', 'family'])
+        ->and($aliases->affectedIds('family', limit: 5))->toBe($family)
+        ->and($aliases->affectedIds('family', limit: 4))->toBeNull()
+        ->and(array_keys($aliases->affectedIds('parent-a')))->toBe(['leaf-a', 'parent-a'])
+        ->and(array_keys($aliases->affectedIds('parent-b')))->toBe(['parent-b', 'leaf-b'])
+        ->and($aliases->resolve('leaf-a'))->toBe('family')
+        ->and($aliases->resolve('leaf-b'))->toBe('family');
+
+    $aliases->set('parent-a', 'alternate');
+    expect(array_keys($aliases->affectedIds('family')))->toBe(['parent-b', 'leaf-b', 'family'])
+        ->and(array_keys($aliases->affectedIds('alternate')))->toBe(['leaf-a', 'parent-a', 'alternate'])
+        ->and($aliases->resolve('leaf-a'))->toBe('alternate')
+        ->and($aliases->resolve('leaf-b'))->toBe('family');
+
+    $forward = new AliasResolver(['leaf' => 'future']);
+    $forward->set('future', 'family');
+    expect(array_keys($forward->affectedIds('family')))->toBe(['leaf', 'future', 'family']);
+});
