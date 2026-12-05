@@ -174,7 +174,10 @@ test('provider retrieval is superseded only by a matching external notification'
 
 test('a provider retrieval uses the mutation state of its observed nested read for publication', function (string $consumer, string $change, bool $affected): void {
     $di = (new ContainerBuilder())
-        ->addServices(['value' => 'before', 'retarget' => 'after'])
+        ->addServices([
+            'value' => $change === 'same null' ? null : 'before',
+            'retarget' => 'after',
+        ])
         ->addFactory('consumer', sourceProduct(...))
         ->addFactory('previously.shared', sourceProduct(...))
         ->build();
@@ -209,7 +212,9 @@ test('a provider retrieval uses the mutation state of its observed nested read f
                 throw NotFoundException::forService($id);
             }
             $value = $this->di->get('value');
-            if (is_float($value)) {
+            if ($value === null) {
+                $value = 'before';
+            } elseif (is_float($value)) {
                 $value = fdiv(1.0, $value) < 0 ? 'after' : 'before';
             }
             if (!is_string($value)) {
@@ -244,6 +249,7 @@ test('a provider retrieval uses the mutation state of its observed nested read f
             'alias' => $di->alias($id, 'retarget'),
             'delegator' => $di->delegator($id, static fn(): string => 'after'),
             'same scalar' => $di->set('value', 'before'),
+            'same null' => $di->set('value', null),
             'same decorated base', 'same base with canonical pipeline' => $di->set('value.base', 'before'),
             'signed zero' => $di->set('value', -0.0),
             default => throw new LogicException('Expected a nested read mutation.'),
@@ -281,6 +287,7 @@ test('a provider retrieval uses the mutation state of its observed nested read f
         'registered observed owner' => ['append', true],
         'registered unrelated owner' => ['append', false],
         'republished the same scalar' => ['same scalar', false],
+        'republished the same null' => ['same null', false],
         'republished a scalar with a requested alias pipeline' => ['same decorated base', true],
         'republished a scalar with only a canonical pipeline' => ['same base with canonical pipeline', false],
         'changed the sign of zero' => ['signed zero', true],
