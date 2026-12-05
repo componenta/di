@@ -7,6 +7,7 @@ namespace Componenta\DI\Tests\Attribute\AttributeLookupStabilizationContract;
 use Attribute;
 use Componenta\DI\Attribute\Composition\AttributeCompositionRuleInterface;
 use Componenta\DI\Attribute\Composition\AttributeDefinition;
+use Componenta\DI\Attribute\Composition\AttributeDefinitionRegistry;
 use Componenta\DI\Attribute\Composition\AttributeSet;
 use Componenta\DI\Attribute\Composition\AttributeUsage;
 use Componenta\DI\Container;
@@ -129,6 +130,37 @@ test('attribute lookup revisits earlier definitions when a later probe makes the
     }
 })->with(['unrelated after', 'generic after', 'generic before'])
     ->with(['cold metadata' => false, 'warm metadata' => true]);
+
+test('a late declaration selects its definition registered during the current lookup', function (): void {
+    $registry = new AttributeDefinitionRegistry();
+    $registry->register(new AttributeDefinition(GenericMarker::class));
+    $registry->register(new AttributeDefinition(OtherGenericMarker::class));
+    $marker = 'ReentrantMarker_' . bin2hex(random_bytes(5));
+    /** @var class-string $attribute */
+    $attribute = __NAMESPACE__ . '\\' . $marker;
+    $attempts = 0;
+    $definition = null;
+    $loader = static function (string $requested) use ($attribute, $marker, $registry, &$attempts, &$definition): void {
+        if ($requested === $attribute && ++$attempts === 2) {
+            eval(sprintf(
+                'namespace %s; #[\\Attribute] final readonly class %s implements GenericMarker, OtherGenericMarker {}',
+                __NAMESPACE__,
+                $marker,
+            ));
+            $definition = new AttributeDefinition($attribute);
+            $registry->register($definition);
+        }
+    };
+    spl_autoload_register($loader);
+
+    try {
+        $selected = $registry->definition($attribute);
+        expect($selected)->toBeInstanceOf(AttributeDefinition::class)->toBe($definition)
+            ->and($attempts)->toBe(2);
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+});
 
 test('attribute lookup retains ambiguity when a later probe reveals two equally specific definitions', function (bool $warm): void {
     $target = fixture();

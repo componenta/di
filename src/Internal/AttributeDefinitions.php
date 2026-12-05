@@ -248,19 +248,15 @@ final class AttributeDefinitions
                 }
             }
         }
-        /** @var array<class-string, AttributeDefinition> $matches */
-        $matches = [];
-        foreach ($this->definitions as $registered => $definition) {
-            if (is_a($attributeClass, $registered, true)) {
-                $matches[$registered] = $definition;
-            }
-        }
+        $matches = $this->matchingDefinitions($attributeClass);
 
-        // A later is_a() probe may load the class after an earlier matching
-        // definition was skipped. Select again with its complete ancestry.
-        // This transition happens once; unavailable classes do not retry.
+        // A later probe can make the complete ancestry available or register
+        // an exact definition. Recheck the exact match before one new scan.
         if (!$available && (class_exists($attributeClass, false) || interface_exists($attributeClass, false))) {
-            return $this->definition($attributeClass);
+            if (isset($this->definitions[$attributeClass])) {
+                return $this->definitions[$attributeClass];
+            }
+            $matches = $this->matchingDefinitions($attributeClass);
         }
 
         if ($matches === []) {
@@ -295,6 +291,22 @@ final class AttributeDefinitions
             $attributeClass,
             implode(', ', array_keys($matches)),
         ));
+    }
+
+    /**
+     * @param class-string $attributeClass
+     * @return array<class-string, AttributeDefinition>
+     */
+    private function matchingDefinitions(string $attributeClass): array
+    {
+        $matches = [];
+        foreach ($this->definitions as $registered => $definition) {
+            if (is_a($attributeClass, $registered, true)) {
+                $matches[$registered] = $definition;
+            }
+        }
+
+        return $matches;
     }
 
     /** @param class-string<AttributeCapabilityInterface> $capability */
