@@ -11,11 +11,14 @@ use ReflectionProperty;
 use RuntimeException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
+use WeakMap;
 
 /** Verifies installed replacements and the termination of mutation workers. */
 final class MutationWorkerCheck
 {
     public const string ENVIRONMENT_KEY = 'COMPONENTA_DI_MUTATION_WORKERS';
+
+    private const string STARTUP_MESSAGE = 'DI mutation worker: ';
 
     private const string SHUTDOWN_SUFFIX = '.shutdown-';
 
@@ -25,8 +28,8 @@ final class MutationWorkerCheck
 
     private static ?int $completedExitCode = null;
 
-    /** @var array<string,int>|null */
-    private ?array $ready = null;
+    /** @var WeakMap<MutationTest,array{?string,?int}> */
+    private readonly WeakMap $fallbackWorkers;
 
     private readonly ReflectionProperty $primaryProcess;
 
@@ -35,6 +38,7 @@ final class MutationWorkerCheck
         // Pest's result cannot distinguish a test failure from a signal to its worker.
         // Fail at startup if this Pest adapter can no longer inspect that worker.
         $this->primaryProcess = new ReflectionProperty(MutationTest::class, 'process');
+        $this->fallbackWorkers = new WeakMap();
     }
 
     public function start(): void
@@ -65,8 +69,10 @@ final class MutationWorkerCheck
             throw new RuntimeException('Mutation worker startup did not install the requested replacement.');
         }
 
-        $record = $directory . '/' . self::key($source, $override) . '.' . bin2hex(random_bytes(8));
-        if (file_put_contents($record, '') === false) {
+        $nonce = bin2hex(random_bytes(16));
+        $record = $directory . '/' . self::key($source, $override) . '.' . $nonce;
+        $message = self::STARTUP_MESSAGE . $nonce . PHP_EOL;
+        if (file_put_contents($record, '') === false || fwrite(STDERR, $message) !== strlen($message)) {
             throw new RuntimeException('Cannot record mutation worker startup.');
         }
         self::$startupRecord = $record;
@@ -106,59 +112,56 @@ final class MutationWorkerCheck
         self::$startupRecord = null;
     }
 
-    /** @return array{reason:string,exit_code:?int,signal:?int,php_fatal?:array{file:string,line:int},kernel_completion?:array{tests_run:int,exit_code:int}}|null */
+    public function observeFallback(MutationTest $test, Process $process): void
+    {
+        // Keep only the identity and status, allowing the fallback to release its output buffers.
+        $this->fallbackWorkers[$test] = [self::startupNonce($process), $process->getExitCode()];
+    }
+
+    /** @return array{reason:string,exit_code:?int,signal:?int,php_fatal?:array{file:string,line:int,class?:string},kernel_completion?:array{tests_run:int,exit_code:int}}|null */
     public function consumeOutcome(MutationTest $test): ?array
     {
         $result = $test->result();
         $timedOut = $result === MutationTestResult::Timeout;
-        $process = $timedOut ? null : $this->primaryProcess($test);
+        $process = $this->primaryProcess($test);
+        [$nonce, $exit] = $process === null
+            ? ($this->fallbackWorkers[$test] ?? [null, null])
+            : [self::startupNonce($process), $process->getExitCode()];
+
         $mutation = $test->mutation;
         $source = $mutation->file->getRealPath();
-        $startupKey = $source === false ? null : self::key($source, $mutation->modifiedSourcePath);
-        if ($process?->hasBeenSignaled()) {
-            return $this->failure('process_signaled', $process, $process->getTermSignal(), $startupKey);
+        $record = $source !== false && $nonce !== null
+            ? $this->directory . '/' . self::key($source, $mutation->modifiedSourcePath) . '.' . $nonce
+            : null;
+        $completed = $record === null ? null : self::shutdownExitCode($record);
+        $started = $record !== null && is_file($record);
+        $evidence = $record !== null && $completed !== null
+            ? $record . self::SHUTDOWN_SUFFIX . $completed
+            : ($started ? $record : null);
+
+        if (!$timedOut && $process?->hasBeenSignaled()) {
+            return self::failure('process_signaled', $exit, $process->getTermSignal(), $process, $evidence);
         }
-        if ($startupKey === null) {
-            return $this->failure('source_unavailable', $process);
+        if ($source === false) {
+            return self::failure('source_unavailable', $timedOut ? null : $exit, process: $timedOut ? null : $process);
         }
-        $this->ready ??= array_count_values(array_map(
-            static function (string $name): string {
-                $parts = explode('.', $name, 3);
-                return $parts[0] . (isset($parts[2]) ? '.' . $parts[2] : '');
-            },
-            scandir($this->directory, SCANDIR_SORT_NONE) ?: [],
-        ));
-        $started = ($this->ready[$startupKey] ?? 0) > 0;
-        // Consume a timeout's startup record first so another run can claim its completed record.
-        if ($timedOut && $started) {
-            --$this->ready[$startupKey];
+        if ($timedOut && $evidence !== null) {
+            return null;
+        }
+        if ($completed !== null && $completed === $exit && ($completed === 0) === ($result === MutationTestResult::Untested)) {
             return null;
         }
 
-        $actualExitCode = $process?->getExitCode();
-        $foundCompletion = false;
-        foreach (self::TEST_EXIT_CODES as $exitCode) {
-            $key = $startupKey . self::SHUTDOWN_SUFFIX . $exitCode;
-            if (($this->ready[$key] ?? 0) > 0) {
-                $foundCompletion = true;
-                if ($timedOut || (($process === null || $exitCode === $actualExitCode)
-                    && ($exitCode === 0) === ($result === MutationTestResult::Untested))) {
-                    --$this->ready[$key];
-                    return null;
-                }
-            }
-        }
-
-        return $this->failure(
-            $foundCompletion ? 'completion_exit_mismatch' : ($started ? 'shutdown_record_missing' : 'startup_record_missing'),
-            $process,
-            recordKey: $startupKey,
+        return self::failure(
+            $completed !== null ? 'completion_exit_mismatch' : ($started ? 'shutdown_record_missing' : 'startup_record_missing'),
+            $timedOut ? null : $exit,
+            process: $timedOut ? null : $process,
+            record: $evidence,
         );
     }
 
     private function primaryProcess(MutationTest $test): ?Process
     {
-        // Fallback runs manage their own process and reject unexpected signals there.
         if (!$this->primaryProcess->isInitialized($test)) {
             return null;
         }
@@ -170,10 +173,30 @@ final class MutationWorkerCheck
         return $process;
     }
 
-    /** @return array{reason:string,exit_code:?int,signal:?int,php_fatal?:array{file:string,line:int},kernel_completion?:array{tests_run:int,exit_code:int}} */
-    private function failure(string $reason, ?Process $process, ?int $signal = null, ?string $recordKey = null): array
+    private static function startupNonce(Process $process): ?string
     {
-        $failure = ['reason' => $reason, 'exit_code' => $process?->getExitCode(), 'signal' => $signal];
+        if (!$process->isStarted() || $process->isOutputDisabled()) {
+            return null;
+        }
+        $pattern = '~^' . preg_quote(self::STARTUP_MESSAGE, '~') . '([0-9a-f]{32})\r?$~m';
+        return preg_match_all($pattern, $process->getErrorOutput(), $matches) === 1 ? $matches[1][0] : null;
+    }
+
+    private static function shutdownExitCode(string $record): ?int
+    {
+        foreach (self::TEST_EXIT_CODES as $exitCode) {
+            if (is_file($record . self::SHUTDOWN_SUFFIX . $exitCode)) {
+                return $exitCode;
+            }
+        }
+
+        return null;
+    }
+
+    /** @return array{reason:string,exit_code:?int,signal:?int,php_fatal?:array{file:string,line:int,class?:string},kernel_completion?:array{tests_run:int,exit_code:int}} */
+    private static function failure(string $reason, ?int $exit, ?int $signal = null, ?Process $process = null, ?string $record = null): array
+    {
+        $failure = ['reason' => $reason, 'exit_code' => $exit, 'signal' => $signal];
         // Diagnostics belong to the failed process. Retain the PHP location,
         // without serializing exception text, stacks or worker output.
         $location = '~^(?:PHP )?Fatal error:\h+[^\r\n]*\h+in\h+(?:[^\r\n]*[/\\\\])?(?<file>[\w.-]+\.php|Command line code)(?::|\h+on line\h+)(?<line>[1-9]\d*)\r?$~m';
@@ -182,8 +205,12 @@ final class MutationWorkerCheck
                 || preg_match($location, $process->getOutput(), $matches) === 1)
         ) {
             $failure['php_fatal'] = ['file' => $matches['file'], 'line' => (int) $matches['line']];
+            $uncaught = '~^(?:PHP )?Fatal error:\h+Uncaught\h+([a-zA-Z_][a-zA-Z0-9_\\\\]{0,127}):~';
+            if (preg_match($uncaught, $matches[0], $type) === 1) {
+                $failure['php_fatal']['class'] = $type[1];
+            }
         }
-        $completion = $recordKey === null ? null : $this->kernelCompletion($recordKey);
+        $completion = $record === null ? null : self::kernelCompletion($record);
         if ($completion !== null) {
             $failure['kernel_completion'] = $completion;
         }
@@ -192,20 +219,9 @@ final class MutationWorkerCheck
     }
 
     /** @return array{tests_run:int,exit_code:int}|null */
-    private function kernelCompletion(string $recordKey): ?array
+    private static function kernelCompletion(string $record): ?array
     {
-        $record = null;
-        foreach (scandir($this->directory, SCANDIR_SORT_NONE) ?: [] as $name) {
-            if (!str_starts_with($name, $recordKey . '.')) {
-                continue;
-            }
-            if ($record !== null) {
-                // Several workers may have used the same cached replacement.
-                return null;
-            }
-            $record = $this->directory . '/' . $name;
-        }
-        if ($record === null || !is_readable($record)) {
+        if (!is_readable($record)) {
             return null;
         }
         $completion = file_get_contents($record, false, null, 0, 32);

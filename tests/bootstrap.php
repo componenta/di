@@ -79,7 +79,7 @@ if (defined('COMPONENTA_DI_MUTATION_ARGUMENTS')) {
                 '--colors=never',
                 '--bail',
                 '--do-not-cache-result',
-            ], $packageDirectory, reportDirectory: $packageDirectory . '/.phpunit.cache/mutation-workers', controlSource: $controlSource);
+            ], $packageDirectory, reportDirectory: $packageDirectory . '/.phpunit.cache/mutation-workers', controlSource: $controlSource, workers: $workers);
         \Pest\Mutate\Event\Facade::instance()->registerSubscriber($fallback);
         $coverage = new \Componenta\DI\Tests\Support\MutationCoverage($fallback);
         \Pest\Mutate\Event\Facade::instance()->registerSubscriber($coverage);

@@ -24,6 +24,7 @@ final class MutationFallback implements UncoveredSubscriber
         private readonly float $timeout = 120.0,
         private readonly ?string $reportDirectory = null,
         private readonly ?string $controlSource = null,
+        private readonly ?MutationWorkerCheck $workers = null,
     ) {}
 
     public function verifyControl(): void
@@ -57,7 +58,7 @@ final class MutationFallback implements UncoveredSubscriber
                         $running[] = [$test, $process];
                     } catch (ProcessTimedOutException) {
                         $this->primed[$test->getId()] = MutationTestResult::Timeout;
-                        $this->report($test->getId(), $process);
+                        $this->report($test, $process);
                     }
                 }
                 while ($running !== []) {
@@ -72,7 +73,7 @@ final class MutationFallback implements UncoveredSubscriber
                             $result = $this->finish($test, $process);
                         } catch (ProcessTimedOutException) {
                             $result = MutationTestResult::Timeout;
-                            $this->report($test->getId(), $process);
+                            $this->report($test, $process);
                         }
                         $this->primed[$test->getId()] = $result;
                         unset($running[$index]);
@@ -102,7 +103,7 @@ final class MutationFallback implements UncoveredSubscriber
         try {
             $process->start();
         } catch (ProcessTimedOutException) {
-            $this->report($event->test->getId(), $process);
+            $this->report($event->test, $process);
             $event->test->updateResult(MutationTestResult::Timeout);
             return;
         }
@@ -129,33 +130,36 @@ final class MutationFallback implements UncoveredSubscriber
         } catch (ProcessSignaledException $error) {
             $this->abortSignaledWorker($error, $test);
         }
-        $this->report($test->getId(), $process);
+        $this->report($test, $process);
         return $result;
     }
 
     private function abortSignaledWorker(ProcessSignaledException $error, ?MutationTest $test = null): never
     {
-        $id = $test?->getId() ?? 'control';
         $worker = 'Unmodified mutation worker';
         if ($test !== null) {
             $file = $test->mutation->file;
             $root = realpath($this->directory) ?: $this->directory;
             $source = Path::makeRelative($file->getRealPath() ?: $file->getPathname(), $root);
-            $worker = sprintf('Mutation worker %s (%s:%d)', $id, $source, $test->mutation->startLine);
+            $worker = sprintf('Mutation worker %s (%s:%d)', $test->getId(), $source, $test->mutation->startLine);
         }
         $message = sprintf('%s terminated by signal %d.', $worker, $error->getSignal());
-        $this->report($id, $error->getProcess(), $message . PHP_EOL);
+        $this->report($test ?? 'control', $error->getProcess(), $message . PHP_EOL);
         throw new \RuntimeException($message, previous: $error);
     }
 
-    private function report(string $name, Process $process, string $details = ''): void
+    private function report(string|MutationTest $case, Process $process, string $details = ''): void
     {
+        if ($case instanceof MutationTest) {
+            $this->workers?->observeFallback($case, $process);
+        }
         if ($this->reportDirectory === null) {
             return;
         }
         if (!is_dir($this->reportDirectory) && !mkdir($this->reportDirectory, recursive: true) && !is_dir($this->reportDirectory)) {
             throw new \RuntimeException('Cannot create mutation worker report directory.');
         }
+        $name = $case instanceof MutationTest ? $case->getId() : $case;
         $output = 'exit=' . $process->getExitCode() . PHP_EOL . $details . $process->getOutput() . $process->getErrorOutput();
         if (file_put_contents($this->reportDirectory . '/' . $name . '.log', $output) === false) {
             throw new \RuntimeException('Cannot save mutation worker report.');
