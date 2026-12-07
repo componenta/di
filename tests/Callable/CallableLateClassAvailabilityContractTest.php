@@ -307,6 +307,19 @@ test('abstract static dispatch does not hide an exact string binding for a deleg
     'abstract class dispatcher' => [AbstractReceiver::class],
 ]);
 
+test('a registered callable preserves the native error from abstract dispatch', function (bool $invoke): void {
+    $container = container();
+    $container->set('formatter.callback', [AbstractReceiver::class, 'format']);
+
+    try {
+        $invoke ? $container->call('formatter.callback') : $container->resolve('formatter.callback');
+        \PHPUnit\Framework\Assert::fail('Expected abstract dispatch to fail.');
+    } catch (InvalidCallableException $failure) {
+        expect($failure->getPrevious())->toBeInstanceOf(\Error::class)
+            ->and($failure->getPrevious()?->getMessage())->toContain(AbstractReceiver::class . '::format()');
+    }
+})->with(['resolve' => false, 'call' => true]);
+
 test('a late class without a binding retains the missing-service diagnostic', function (bool $method, int $loadOn): void {
     [$alias, $loader] = receiverAlias($loadOn);
     $resolver = new CallableResolver(new EmptyServices());

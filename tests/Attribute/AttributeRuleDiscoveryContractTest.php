@@ -141,6 +141,37 @@ test('direct plans include metadata discovered while a rule reads native argumen
         ->and($handler->calls)->toBe(0);
 })->with(['cold metadata' => false, 'previously inspected metadata' => true]);
 
+test('compatible plans include declarations made available by a composition rule', function (): void {
+    $target = target(null);
+    $alias = $target->getAttributes()[0]->getName();
+    $rule = new class () implements AttributeCompositionRuleInterface {
+        public bool $ready = false;
+
+        public function validate(AttributeUsage $attribute, AttributeSet $set): void
+        {
+            $this->ready = true;
+        }
+    };
+    $registry = new AttributeDefinitionRegistry();
+    $registry->register(new AttributeDefinition(DiscoveredMarker::class));
+    $registry->register(new AttributeDefinition(LoadingMarker::class, rules: [$rule]));
+    $registry->seal();
+
+    $loader = static function (string $name) use ($alias, $rule): void {
+        if ($name === $alias && $rule->ready) {
+            class_alias(DiscoveredMarker::class, $alias, false);
+        }
+    };
+    spl_autoload_register($loader, prepend: true);
+    try {
+        $plan = (new AttributePlanBuilder($registry))->build($target);
+        expect($plan->attributes(DiscoveredMarker::class))->toHaveCount(1)
+            ->and($plan->attributes(LoadingMarker::class))->toHaveCount(1);
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+});
+
 test('the first usable plan rechecks a rule that discloses its required companion', function (bool $targeted, string $state): void {
     $handler = new CountingHandler();
     $rule = new RequireDiscoveredMarker(new AttributeCompositionException('Expected a discovered companion.'));
