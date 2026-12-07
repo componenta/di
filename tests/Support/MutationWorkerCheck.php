@@ -100,7 +100,7 @@ final class MutationWorkerCheck
         self::$startupRecord = null;
     }
 
-    /** @return array{reason:string,exit_code:?int,signal:?int}|null */
+    /** @return array{reason:string,exit_code:?int,signal:?int,php_fatal?:array{file:string,line:int}}|null */
     public function consumeOutcome(MutationTest $test): ?array
     {
         $result = $test->result();
@@ -163,10 +163,21 @@ final class MutationWorkerCheck
         return $process;
     }
 
-    /** @return array{reason:string,exit_code:?int,signal:?int} */
+    /** @return array{reason:string,exit_code:?int,signal:?int,php_fatal?:array{file:string,line:int}} */
     private static function failure(string $reason, ?Process $process, ?int $signal = null): array
     {
-        return ['reason' => $reason, 'exit_code' => $process?->getExitCode(), 'signal' => $signal];
+        $failure = ['reason' => $reason, 'exit_code' => $process?->getExitCode(), 'signal' => $signal];
+        // Diagnostics belong to the failed process. Retain the PHP location,
+        // without serializing exception text, stacks or worker output.
+        $location = '~^(?:PHP )?Fatal error:\h+[^\r\n]*\h+in\h+(?:[^\r\n]*[/\\\\])?(?<file>[\w.-]+\.php|Command line code)(?::|\h+on line\h+)(?<line>[1-9]\d*)\r?$~m';
+        if ($process !== null && !$process->isOutputDisabled()
+            && (preg_match($location, $process->getErrorOutput(), $matches) === 1
+                || preg_match($location, $process->getOutput(), $matches) === 1)
+        ) {
+            $failure['php_fatal'] = ['file' => $matches['file'], 'line' => (int) $matches['line']];
+        }
+
+        return $failure;
     }
 
     private static function key(string $source, string $override): string

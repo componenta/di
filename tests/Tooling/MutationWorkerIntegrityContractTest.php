@@ -240,6 +240,7 @@ test('covered mutations require a valid worker termination', function (string $s
                 'signal' => posix_kill(getmypid(), SIGKILL),
                 'signal-on-shutdown' => register_shutdown_function(static fn() => posix_kill(getmypid(), SIGKILL)),
                 'exit-on-shutdown' => register_shutdown_function(static fn() => exit(1)),
+                'fatal-on-shutdown' => register_shutdown_function(static fn() => throw new \RuntimeException('Unhandled shutdown fixture')),
                 'timeout' => sleep(10),
                 default => null,
             };
@@ -262,7 +263,7 @@ test('covered mutations require a valid worker termination', function (string $s
         expect($test->start(
             [$source => [1 => ['P\\Tests\\Fixture::__pest_evaluable_sample']]],
             $configuration->mergedConfiguration(),
-            [PHP_BINARY, '-r', $worker, '--', $root . '/tests/bootstrap.php', $scenario, $fixture],
+            [PHP_BINARY, '-d', 'display_errors=stderr', '-d', 'log_errors=0', '-r', $worker, '--', $root . '/tests/bootstrap.php', $scenario, $fixture],
         ))->toBeTrue();
         while (!$test->hasFinished()) {
             usleep(1000);
@@ -288,7 +289,13 @@ test('covered mutations require a valid worker termination', function (string $s
             ->and($report['worker_failures'] ?? [])->toBe($score === null ? ['primary'] : []);
         $failureDetails = $report['worker_failure_details'] ?? [];
         $details = is_array($failureDetails) ? ($failureDetails['primary'] ?? null) : null;
-        if (str_starts_with($scenario, 'signal')) {
+        if ($scenario === 'fatal-on-shutdown') {
+            expect($details)->toHaveKey('reason', 'completion_exit_mismatch')
+                ->toHaveKey('exit_code', 255)
+                ->toHaveKey('php_fatal.file', 'Command line code')
+                ->toHaveKey('php_fatal.line');
+            expect((string) file_get_contents($path))->not->toContain('Unhandled shutdown fixture');
+        } elseif (str_starts_with($scenario, 'signal')) {
             expect($details)->toHaveKey('reason', 'process_signaled')->toHaveKey('signal', SIGKILL);
         } else {
             expect($details)->toBe(match ($scenario) {
@@ -318,6 +325,7 @@ test('covered mutations require a valid worker termination', function (string $s
     'exit before startup confirmation' => ['no-startup-record', null, 'worker_failure'],
     'shutdown without confirmation' => ['no-shutdown-record', null, 'worker_failure'],
     'exit changed after a passing test' => ['exit-on-shutdown', null, 'worker_failure'],
+    'fatal error after test completion' => ['fatal-on-shutdown', null, 'worker_failure'],
     'signal during fixture' => ['signal', null, 'worker_failure'],
     'signal during shutdown' => ['signal-on-shutdown', null, 'worker_failure'],
     'timeout' => ['timeout', 100, 'timeout'],
