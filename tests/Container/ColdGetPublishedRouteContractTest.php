@@ -242,7 +242,7 @@ test('lookup reports a cycle when fallback callbacks repeatedly change the same 
             if (count($inspected) > 4) {
                 throw new \LogicException('The lookup continued to repeat the same route.');
             }
-            $fixture->container->alias('service', $id === 'left' ? 'right' : 'left');
+            $fixture->container->alias('service', $id === 'left' ? '42' : 'left');
             return false;
         },
         static fn(): never => throw new \LogicException('No local route was selected.'),
@@ -252,8 +252,14 @@ test('lookup reports a cycle when fallback callbacks repeatedly change the same 
         ? static fn(): mixed => $fixture->container->get('service')
         : static fn(): bool => $fixture->container->has('service');
 
-    expect($operation)->toThrow(CircularDependencyException::class, 'service')
-        ->and(count($inspected))->toBeLessThanOrEqual(4);
+    try {
+        $operation();
+        throw new \LogicException('Expected the repeated alias route to be rejected.');
+    } catch (CircularDependencyException $error) {
+        expect($error->chain)->toBe(['service', '42', 'left', '42'])
+            ->and($error->getMessage())->toContain('service')
+            ->and(count($inspected))->toBeLessThanOrEqual(4);
+    }
 })->with(['has' => false, 'get' => true]);
 
 test('revisiting an alias target can use a newly published value', function (bool $read): void {
@@ -278,4 +284,31 @@ test('revisiting an alias target can use a newly published value', function (boo
     }
     expect($container->get('service'))->toBe($value)
         ->and($inspected)->toBe(['left', 'right', 'left']);
+})->with(['has' => false, 'get' => true]);
+
+test('revisiting an alias target observes a newly registered dependency', function (bool $read): void {
+    $fixture = new LookupFixture();
+    $catalog = (new ContainerBuilder())->addService('catalog.ready', true)->build();
+    $inspected = [];
+    $fallback = new Fallback(
+        static function (string $id) use ($fixture, $catalog, &$inspected): bool {
+            if ($id === 'catalog.ready') {
+                return false;
+            }
+            $inspected[] = $id;
+            if ($id === 'backup' && $fixture->container->has('catalog.ready')) {
+                return true;
+            }
+            if ($inspected === ['primary', 'backup', 'primary']) {
+                $fixture->container->addContainer($catalog);
+            }
+            $fixture->container->alias('service', $id === 'primary' ? 'backup' : 'primary');
+            return false;
+        },
+        static fn(): string => 'catalog entry',
+    );
+    $container = $fixture->container = new Container($fallback, new ContainerBuilder()->build(), aliases: ['service' => 'primary']);
+
+    expect($read ? $container->get('service') : $container->has('service'))->toBe($read ? 'catalog entry' : true)
+        ->and($inspected)->toBe(['primary', 'backup', 'primary', 'backup']);
 })->with(['has' => false, 'get' => true]);

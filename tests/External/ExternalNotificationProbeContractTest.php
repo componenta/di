@@ -364,32 +364,34 @@ final class CaseDecorator
     }
 }
 
-test('registration reuses ordinary provider answers across lookup modes', function (): void {
+test('registration reuses ordinary provider answers across lookup modes', function (string $entryId): void {
     $lower = CaseDecorator::class . '::lower';
     $di = (new ContainerBuilder())
-        ->addServices(['value' => $lower, 'decorated' => 'Example'])
+        ->addService('decorated', 'Example')
         ->addFactory('consumer', sourceProduct(...))
         ->build();
-    $di->delegator('decorated', 'value');
+    $di->set($entryId, $lower);
+    $di->delegator('decorated', $entryId);
     $earlier = new Provider();
     $earlier->entries = ['source' => 'read source'];
     $candidate = new Provider();
-    $candidate->entries = ['value' => CaseDecorator::class . '::upper'];
+    $candidate->entries = [$entryId => CaseDecorator::class . '::upper'];
 
     $earlierChecks = $candidateChecks = 0;
-    $earlier->onGet = static function (string $id) use ($di, $lower, $earlier, $candidate, &$earlierChecks, &$candidateChecks): void {
+    $earlier->onGet = static function (string $id) use ($di, $entryId, $lower, $earlier, $candidate, &$earlierChecks, &$candidateChecks): void {
         if ($id !== 'source') {
             return;
         }
         $earlier->onGet = null;
-        expect($di->get('value'))->toBe($lower);
-        $earlier->onHas = static function (string $id) use (&$earlierChecks): void {
-            if ($id === 'value') {
+        expect($di->get($entryId))->toBe($lower)
+            ->and($di->call($entryId, ['value' => 'Example']))->toBe('example');
+        $earlier->onHas = static function (string $id) use ($entryId, &$earlierChecks): void {
+            if ($id === $entryId) {
                 ++$earlierChecks;
             }
         };
-        $candidate->onHas = static function (string $id) use (&$candidateChecks): void {
-            if ($id === 'value') {
+        $candidate->onHas = static function (string $id) use ($entryId, &$candidateChecks): void {
+            if ($id === $entryId) {
                 ++$candidateChecks;
             }
         };
@@ -406,7 +408,7 @@ test('registration reuses ordinary provider answers across lookup modes', functi
         ->and($earlierChecks)->toBeLessThanOrEqual(2)
         ->and($candidateChecks)->toBe(1)
         ->and($di->get('decorated'))->toBe('EXAMPLE');
-});
+})->with(['text ID' => 'value', 'numeric ID' => '42']);
 
 test('ownership probes do not add their own reads to the retrieval registration checklist', function (): void {
     $di = (new ContainerBuilder())
