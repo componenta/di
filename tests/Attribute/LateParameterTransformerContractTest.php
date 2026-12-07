@@ -28,6 +28,22 @@ class AppendValue
     public function __construct(public string $suffix) {}
 }
 
+#[Attribute(Attribute::TARGET_PARAMETER | Attribute::IS_REPEATABLE)]
+final class OrderedAppendValue extends AppendValue
+{
+    /** @var list<string> */
+    public static array $materialized = [];
+
+    public function __construct(string $suffix, ?string $alias = null)
+    {
+        parent::__construct($suffix);
+        self::$materialized[] = $suffix;
+        if ($alias !== null && !class_exists($alias, false)) {
+            class_alias(self::class, $alias, false);
+        }
+    }
+}
+
 final class AppendValueHandler implements AttributeHandlerInterface, ParameterAttributeHandlerInterface
 {
     /** @param Closure():void|null $load */
@@ -134,6 +150,36 @@ it('applies transformers loaded by the current source without replaying complete
     'loaded by constructor transformer' => ['constructor', false, false, true],
     'loaded by callable transformer' => ['callable', false, false, true],
 ]);
+
+test('late parameter transformers materialize in the recomposed order', function (bool $duringConstruction): void {
+    $middle = 'InsertedAppend_' . bin2hex(random_bytes(5));
+    $alias = __NAMESPACE__ . '\\' . $middle;
+    $read = eval(sprintf(
+        <<<'PHP'
+        namespace %s;
+        return static fn(
+            #[OrderedAppendValue(":start"%s), %s(":middle"), OrderedAppendValue(":finish")] string $value,
+        ): string => $value;
+        PHP,
+        __NAMESPACE__,
+        $duringConstruction ? ', ' . var_export($alias, true) : '',
+        $middle,
+    ));
+    if (!$read instanceof Closure) {
+        throw new LogicException('Expected the transformer fixture callable.');
+    }
+
+    $load = $duringConstruction ? null : static function () use ($alias): void {
+        class_alias(OrderedAppendValue::class, $alias, false);
+    };
+    $container = (new ContainerBuilder())
+        ->addAttributeDefinition(new AttributeDefinition(AppendValue::class, new AppendValueHandler($load), [ValueTransformer::class]))
+        ->build();
+
+    OrderedAppendValue::$materialized = [];
+    expect($container->call($read, ['value' => 'input']))->toBe('input:start:middle:finish')
+        ->and(OrderedAppendValue::$materialized)->toBe([':start', ':middle', ':finish']);
+})->with(['attribute constructor' => true, 'transformer handler' => false]);
 
 it('rechecks mapped input provenance when the current transformer loads a source attribute', function (): void {
     $suffix = bin2hex(random_bytes(5));

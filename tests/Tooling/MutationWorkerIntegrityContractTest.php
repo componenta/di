@@ -131,10 +131,17 @@ test('the mutation gate requires an installed substitution and a valid worker ou
         if (!is_array($report)) {
             throw new RuntimeException('Expected a mutation report object.');
         }
+        $outcomes = $report['outcomes'] ?? null;
+        $outcome = is_array($outcomes) ? ($outcomes[0] ?? null) : null;
+        if (!is_array($outcome)) {
+            throw new RuntimeException('Expected an outcome for the missing startup record.');
+        }
+
         expect($report['complete'])->toBeFalse()
             ->and($report['pest_score'])->toBeNull()
             ->and($report['score_without_timeouts'])->toBeNull()
-            ->and($report['outcomes'][0]['replacement_sha256'])->toBe(
+            ->and($outcome)->toHaveKey('replacement_sha256')
+            ->and($outcome['replacement_sha256'])->toBe(
                 is_file($replacement) ? hash_file('sha256', $replacement) : null,
             )
             ->and($report['worker_failures'] ?? [])->toBe(['startup'])
