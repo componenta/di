@@ -370,3 +370,13 @@ test('constructor metadata validates each borrowed parameter when capturing it',
     expect($product->first)->toBe('default')
         ->and($product->second)->toBe('second service');
 })->with(['sibling stays on the constructor' => false, 'sibling is retargeted during capture' => true]);
+
+test('a derived class reflector retains the class handler during object construction', function (): void {
+    [, $runtime] = (new ContainerBuilder())
+        ->addAttributeDefinition(new AttributeDefinition(Marker::class, new InitializeHandler()))
+        ->assemble();
+    $product = $runtime->objects->create(new ClassReflection(Product::class));
+    Assert::assertInstanceOf(Product::class, $product);
+
+    expect($product->initialized)->toBeTrue();
+});

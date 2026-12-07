@@ -10,6 +10,7 @@ use Componenta\DI\Attribute\Composition\AttributeDefinition;
 use Componenta\DI\Attribute\Composition\AttributeSet;
 use Componenta\DI\Attribute\Composition\AttributeUsage;
 use Componenta\DI\Attribute\Lazy;
+use Componenta\DI\Attribute\NoConstructor;
 use Componenta\DI\Attribute\Proxy;
 use Componenta\DI\Attribute\SetUp;
 use Componenta\DI\Exception\ResolutionException;
@@ -397,3 +398,47 @@ test('cached and uncached native closure attribute arguments keep fresh closure 
         expect($entry->value)->toBe($value + 1);
     }
 })->with(['cached plans' => false, 'uncached plans' => true]);
+
+abstract class AliasDiscoveryFixture
+{
+    public string $value = 'default';
+
+    public function __construct()
+    {
+        $this->value = 'constructed';
+    }
+}
+
+test('autoloading an object alias refreshes prepared constructor metadata', function (): void {
+    $suffix = bin2hex(random_bytes(5));
+    $attribute = 'AutoloadedNoConstructor_' . $suffix;
+    $target = 'AliasDiscoveryTarget_' . $suffix;
+    eval(sprintf('namespace %s; #[%s] final class %s extends AliasDiscoveryFixture {}', __NAMESPACE__, $attribute, $target));
+    $class = __NAMESPACE__ . '\\' . $target;
+    if (!is_a($class, AliasDiscoveryFixture::class, true)) {
+        throw new LogicException('Expected the alias discovery fixture.');
+    }
+
+    [, $runtime] = (new ContainerBuilder())->assemble();
+    $stock = $runtime->objects->create($class);
+    Assert::assertInstanceOf(AliasDiscoveryFixture::class, $stock);
+    expect($stock->value)->toBe('constructed');
+
+    /** @var class-string<AliasDiscoveryFixture> $alias */
+    $alias = $class . 'Alias';
+    $attribute = __NAMESPACE__ . '\\' . $attribute;
+    $loader = static function (string $requested) use ($alias, $class, $attribute): void {
+        if ($requested === $alias) {
+            class_alias($class, $alias, autoload: false);
+            class_alias(NoConstructor::class, $attribute);
+        }
+    };
+    spl_autoload_register($loader);
+    try {
+        $entry = $runtime->objects->create($alias);
+        Assert::assertInstanceOf(AliasDiscoveryFixture::class, $entry);
+        expect($entry->value)->toBe('default');
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+});
