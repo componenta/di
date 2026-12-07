@@ -15,6 +15,7 @@ use Componenta\DI\Resolver\Entry\DefinitionResolverInterface;
 use Componenta\DI\Resolver\Entry\EntryParameters;
 use Componenta\DI\Resolver\Entry\EntryResolverInterface;
 use Componenta\DI\Tests\Support\ContainerBuilder;
+use Componenta\DI\Tests\Support\RetirementScope;
 use Fiber;
 use WeakReference;
 
@@ -80,19 +81,13 @@ final class ValueFallback implements EntryResolverInterface
     }
 }
 
-final class RetirementState
-{
-    public int $calls = 0;
-}
-
 final readonly class RetiringValue
 {
-    public function __construct(private RetirementState $state) {}
+    public function __construct(private Closure $retire) {}
 
     public function __destruct()
     {
-        ++$this->state->calls;
-        throw new \LogicException('Standalone retired value failed.');
+        ($this->retire)();
     }
 }
 
@@ -265,19 +260,24 @@ test('foreign validation failures are configuration errors without replacing a b
 });
 
 test('standalone replacement reports retirement failure only after committing its new binding', function (): void {
-    $state = new RetirementState();
+    $scope = new RetirementScope();
+    $calls = 0;
+    $failOnRelease = $scope->callback(static function () use (&$calls): never {
+        ++$calls;
+        throw new \LogicException('Standalone retired value failed.');
+    });
     $resolver = new CompositeResolver(new ValueStrategy());
-    $resolver->setDefinition('entry', new ValueDefinition(new RetiringValue($state)));
+    $resolver->setDefinition('entry', new ValueDefinition(new RetiringValue($failOnRelease)));
 
     try {
-        $resolver->setDefinition('entry', new ValueDefinition('new'));
+        $scope->during(static fn() => $resolver->setDefinition('entry', new ValueDefinition('new')));
         throw new \LogicException('Expected the retired value to fail.');
     } catch (MutationRetirementException $exception) {
         expect($exception->id)->toBe('entry')
             ->and($exception->causes)->toHaveCount(1)
             ->and($exception->getPrevious())->toBe($exception->causes[0])
             ->and($exception->getPrevious()?->getMessage())->toBe('Standalone retired value failed.')
-            ->and($state->calls)->toBe(1)
+            ->and($calls)->toBe(1)
             ->and($resolver->resolve('entry'))->toBe('new');
     }
 });

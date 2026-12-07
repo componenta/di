@@ -10,6 +10,7 @@ use Componenta\DI\Definition\Definition;
 use Componenta\DI\Exception\InvalidConfigurationException;
 use Componenta\DI\Exception\MutationRetirementException;
 use Componenta\DI\Tests\Support\ContainerBuilder;
+use Componenta\DI\Tests\Support\RetirementScope;
 use Fiber;
 use InvalidArgumentException;
 use LogicException;
@@ -79,6 +80,21 @@ function mutationFailure(Closure $operation): ?Throwable
     }
 }
 
+test('a retained test factory does not call its retirement callback after the operation fails', function (): void {
+    $calls = 0;
+    $retirement = new RetirementScope();
+    $observe = $retirement->callback(static function () use (&$calls): void {
+        ++$calls;
+    });
+    $retained = new RetiringFactory(new \stdClass(), $observe);
+    $failure = new LogicException('The operation failed before releasing the factory.');
+
+    expect(fn() => $retirement->during(static fn() => throw $failure))->toThrow(LogicException::class, $failure->getMessage());
+
+    unset($retained);
+    expect($calls)->toBe(0);
+});
+
 test('replacing a definition strategy releases obsolete factory configuration while the container stays alive', function (): void {
     $payload = new \stdClass();
     $factory = new RetiringFactory($payload);
@@ -102,10 +118,12 @@ test('aliasing a canonical id releases its unreachable factory and product after
         public array $events = [];
     };
     $replacement = new Product('replacement');
-    $factory = new RetiringFactory(new \stdClass(), static function () use ($state): void {
+    $retirement = new RetirementScope();
+    $observe = $retirement->callback(static function () use ($state): void {
         $container = $state->container ?? throw new LogicException('Expected the published container.');
         $state->events[] = $container->get('other-alias');
     });
+    $factory = new RetiringFactory(new \stdClass(), $observe);
     $factoryReference = WeakReference::create($factory);
     $container = (new ContainerBuilder())
         ->addFactory('product', $factory)
@@ -121,7 +139,7 @@ test('aliasing a canonical id releases its unreachable factory and product after
     expect($container->get('other-alias'))->toBe($old);
     unset($factory, $old);
 
-    $container->alias('product', 'replacement');
+    $retirement->during(fn() => $container->alias('product', 'replacement'));
 
     expect($state->events)->toBe([$replacement])
         ->and($container->get('product'))->toBe($replacement)
@@ -148,17 +166,18 @@ test('retiring a closure-backed factory releases its captured state', function (
 
 test('a retired factory failure reports a committed definition after shared and fresh paths agree', function (): void {
     $cause = new LogicException('Old factory released.');
-    $container = (new ContainerBuilder())->addFactory('product', new RetiringFactory(
-        new \stdClass(),
-        static function () use ($cause): never {
-            throw $cause;
-        },
-    ))->build();
+    $retirement = new RetirementScope();
+    $failOnRelease = $retirement->callback(static function () use ($cause): never {
+        throw $cause;
+    });
+    $container = (new ContainerBuilder())
+        ->addFactory('product', new RetiringFactory(new \stdClass(), $failOnRelease))
+        ->build();
     $old = $container->get('product');
 
-    $error = mutationFailure(fn() => $container->set('product', Definition::factory(
+    $error = $retirement->during(fn() => mutationFailure(fn() => $container->set('product', Definition::factory(
         static fn(): Product => new Product('new'),
-    )));
+    ))));
 
     expect($container->get('product'))->toEqual(new Product('new'))
         ->and($container->get('product') === $old)->toBeFalse()

@@ -8,6 +8,7 @@ use Closure;
 use Componenta\DI\Definition\ClassDefinition;
 use Componenta\DI\Definition\InvokableDefinition;
 use Componenta\DI\Tests\Support\ContainerBuilder;
+use Componenta\DI\Tests\Support\RetirementScope;
 use WeakReference;
 
 final readonly class Product
@@ -87,9 +88,11 @@ test('definition admission leaves routes warmed after its original owner becomes
     }
     $duringValidation = [];
     $duringRelease = [];
-    $argument = new class (static function () use ($container, &$duringRelease): void {
+    $scope = new RetirementScope();
+    $observe = $scope->callback(static function () use ($container, &$duringRelease): void {
         $duringRelease[] = [$container->get('original'), $container->get('selected')];
-    }) {
+    });
+    $argument = new class ($observe) {
         public function __construct(private readonly Closure $release) {}
 
         public function __destruct()
@@ -112,8 +115,10 @@ test('definition admission leaves routes warmed after its original owner becomes
     try {
         $definition = ClassDefinition::create($class)->constructor([$argument]);
         unset($argument);
-        $container->set('selected', $definition);
-        unset($definition);
+        $scope->during(static function () use ($container, &$definition): void {
+            $container->set('selected', $definition);
+            $definition = null;
+        });
     } finally {
         spl_autoload_unregister($loader);
     }

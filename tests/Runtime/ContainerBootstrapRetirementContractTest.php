@@ -29,6 +29,7 @@ use Componenta\DI\Resolver\Entry\CompositeResolver;
 use Componenta\DI\Resolver\Entry\EntryParameters;
 use Componenta\DI\Resolver\Entry\EntryResolverInterface;
 use Componenta\DI\Tests\Support\ContainerBuilder;
+use Componenta\DI\Tests\Support\RetirementScope;
 use Componenta\DI\VirtualProxyFactoryInterface;
 use Error;
 use LogicException;
@@ -307,7 +308,8 @@ test('retiring a core seed can resolve create and initialize lazy objects throug
     $shared = null;
     $fresh = null;
     $lazyValue = null;
-    $seed = new Seed(static function () use (&$cache, &$shared, &$fresh, &$lazyValue): void {
+    $retirement = new RetirementScope();
+    $observe = $retirement->callback(static function () use (&$cache, &$shared, &$fresh, &$lazyValue): void {
         $container = publishedContainer($cache);
         $shared = $container->get('product');
         $fresh = $container->make('product');
@@ -316,10 +318,14 @@ test('retiring a core seed can resolve create and initialize lazy objects throug
         });
         $lazyValue = $lazy->value;
     });
-    $cache = new EntryCache([ContainerInterface::class => $seed]);
-    unset($seed);
+    $cache = new EntryCache([ContainerInterface::class => new Seed($observe)]);
 
-    $container = ContainerConstruction::create(new EntryResolver(), new AliasResolver(), (new ContainerBuilder())->build(), cache: $cache);
+    $container = $retirement->during(static fn(): Container => ContainerConstruction::create(
+        new EntryResolver(),
+        new AliasResolver(),
+        (new ContainerBuilder())->build(),
+        cache: $cache,
+    ));
 
     expect($shared)->toBeInstanceOf(Product::class)
         ->and($container->get('product'))->toBe($shared)
@@ -344,7 +350,8 @@ test('seed retirement observes the complete core publication and preserves neste
     $config = new Config([], $environment);
     $cache = null;
     $observed = [];
-    $observe = static function () use (&$cache, &$observed, $coreIds): void {
+    $retirement = new RetirementScope();
+    $observe = $retirement->callback(static function () use (&$cache, &$observed, $coreIds): void {
         $container = publishedContainer($cache);
         $snapshot = [];
         foreach ($coreIds as $id) {
@@ -355,20 +362,20 @@ test('seed retirement observes the complete core publication and preserves neste
         $observed[] = $snapshot;
         $container->set('application', 'replacement');
         $container->alias('application.alias', 'application');
-    };
+    });
     $cache = new EntryCache([
         $firstSeedId => new Seed($observe),
         $secondSeedId => new Seed($observe),
         'application' => 'original',
     ]);
 
-    $container = ContainerConstruction::create(
+    $container = $retirement->during(static fn(): Container => ContainerConstruction::create(
         new EntryResolver(),
         new AliasResolver(),
         (new ContainerBuilder())->build(),
         cache: $cache,
         bootstrapServices: [Config::class => $config, Environment::class => $environment],
-    );
+    ));
 
     $expected = array_fill_keys($coreIds, $container) + [Config::class => $config, Environment::class => $environment];
     expect($observed)->toBe([$expected, $expected])
@@ -383,18 +390,26 @@ test('a throwing bootstrap seed preserves its native exception after publishing 
     $cache = null;
     $observed = null;
     $failure = new LogicException('Seed retirement failed.');
-    $seed = new Seed(static function () use (&$cache, &$observed, $failure): void {
+    $retirement = new RetirementScope();
+    $observe = $retirement->callback(static function () use (&$cache, &$observed, $failure): void {
         $container = publishedContainer($cache);
         $observed = $container->get('application');
         $container->set('application', 'replacement');
         throw $failure;
     });
-    $cache = new EntryCache([ContainerInterface::class => $seed, 'application' => 'original']);
-    unset($seed);
+    $cache = new EntryCache([
+        ContainerInterface::class => new Seed($observe),
+        'application' => 'original',
+    ]);
     $caught = null;
 
     try {
-        ContainerConstruction::create(new EntryResolver(), new AliasResolver(), (new ContainerBuilder())->build(), cache: $cache);
+        $retirement->during(static fn(): Container => ContainerConstruction::create(
+            new EntryResolver(),
+            new AliasResolver(),
+            (new ContainerBuilder())->build(),
+            cache: $cache,
+        ));
     } catch (Throwable $error) {
         $caught = $error;
     }
