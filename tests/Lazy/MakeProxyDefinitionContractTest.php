@@ -334,3 +334,44 @@ it('does not read an unregistered Make or evaluate its arguments beside Proxy', 
         ->and(SelectedMakeProduct::$constructions)->toBe(1)
         ->and(UnusedMakeArgument::$constructions)->toBe(0);
 })->with(['property' => true, 'parameter' => false]);
+
+class InheritedMakeProperty
+{
+    #[Make]
+    public SelectedMakeProduct $eager;
+}
+
+final class ForwardedMakeProperties extends InheritedMakeProperty
+{
+    #[Make, Proxy]
+    public SelectedMakeProduct $deferred;
+}
+
+test('a forwarding property handler preserves eager creation and lazy companions', function (): void {
+    $container = (new ContainerBuilder())->build();
+    $registry = new AttributeDefinitionRegistry();
+    $plans = new AttributePlanBuilder($registry);
+    $handler = new class (new MakeHandler($container, $container, $plans)) implements AttributeHandlerInterface {
+        public function __construct(private readonly MakeHandler $inner) {}
+
+        public function handle(object $attribute, Reflector $target, ObjectCreationContext $context): void
+        {
+            $this->inner->handle($attribute, $target, $context);
+        }
+    };
+    $registry->register(new AttributeDefinition(Make::class, $handler));
+    $registry->register(new AttributeDefinition(Proxy::class, $handler, after: [Make::class], phase: AttributePhase::Both));
+    $pipeline = new ObjectPipeline(new AttributeProcessor($plans), new ParametersResolver($plans), $container);
+
+    SelectedMakeProduct::$constructions = 0;
+    $first = fixtureInstance($pipeline->create(ForwardedMakeProperties::class), ForwardedMakeProperties::class);
+    $second = fixtureInstance($pipeline->create(ForwardedMakeProperties::class), ForwardedMakeProperties::class);
+
+    expect(SelectedMakeProduct::$constructions)->toBe(2)
+        ->and($first->eager)->not->toBe($second->eager)
+        ->and($first->deferred)->not->toBe($second->deferred)
+        ->and($first->deferred->value)->toBe('ready')
+        ->and(SelectedMakeProduct::$constructions)->toBe(3)
+        ->and($second->deferred->value)->toBe('ready')
+        ->and(SelectedMakeProduct::$constructions)->toBe(4);
+});
