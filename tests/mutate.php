@@ -3,9 +3,12 @@
 declare(strict_types=1);
 
 use Componenta\DI\Tests\Support\MutationWorkerCheck;
+use Pest\Contracts\Plugins\HandlesArguments;
 use Pest\Kernel;
 use Pest\Mutate\Support\StreamWrapper;
 use Pest\Panic;
+use Pest\Plugins\Cache;
+use Pest\Support\Container;
 use Pest\TestSuite;
 use PHPUnit\TestRunner\TestResult\Facade as TestResultFacade;
 use Symfony\Component\Console\Input\ArgvInput;
@@ -81,7 +84,16 @@ if (getenv('PEST_MUTATION_TESTING') !== false) {
     unset($argument);
     $_SERVER['argv'] = $arguments;
 
-    // Restore normal file locking before Pest saves its result cache on Windows.
+    // Pest's cache plugin appends --cache-result. Override it at that point
+    // so mutation workers do not persist results to the same PHPUnit cache.
+    Container::getInstance()->add(Cache::class, new class () implements HandlesArguments {
+        public function handleArguments(array $arguments): array
+        {
+            return [...new Cache()->handleArguments($arguments), '--do-not-cache-result'];
+        }
+    });
+
+    // Restore native file operations for shutdown callbacks on Windows.
     register_shutdown_function(static function (): void {
         if (class_exists(StreamWrapper::class, false)) {
             StreamWrapper::disable();

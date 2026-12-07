@@ -84,6 +84,33 @@ test('plain autowiring applies constructor defaults and explicit overrides', fun
         ->and($overrides->dependency)->toBeInstanceOf(AuditFastDependency::class);
 });
 
+test('class aliases with a common suffix keep their own constructor plans', function (bool $direct, string $prefix): void {
+    [$container, $runtime] = new ContainerBuilder()->assemble();
+    $name = 'ObjectPlan_' . bin2hex(random_bytes(6));
+    $first = 'A\\' . $name;
+    $second = 'B\\' . $name;
+    class_alias(AuditFastConstructorEntry::class, $first, false);
+    class_alias(AuditVariadicConstructorEntry::class, $second, false);
+    /** @var class-string $firstType */
+    $firstType = $prefix . $first;
+    /** @var class-string $secondType */
+    $secondType = $prefix . $second;
+
+    $create = $direct ? $runtime->objects->create(...) : $container->make(...);
+    $dependency = new AuditFastDependency();
+    $defaults = fixtureInstance($create($firstType), AuditFastConstructorEntry::class);
+    $variadic = fixtureInstance($create($secondType, ['dependencies' => [$dependency]]), AuditVariadicConstructorEntry::class);
+    $overrides = fixtureInstance($create($firstType, ['number' => 42]), AuditFastConstructorEntry::class);
+
+    expect($defaults->number)->toBe(1)
+        ->and($variadic->captured)->toBe([$dependency])
+        ->and($overrides->number)->toBe(42);
+})->with([
+    'container with namespace names' => [false, ''],
+    'container with leading separators' => [false, '\\'],
+    'direct object pipeline' => [true, ''],
+]);
+
 test('by-reference constructors remain unsupported while variadics accept explicit dependencies', function (): void {
     $container = (new ContainerBuilder())->build();
     $dependency = new AuditFastDependency();
