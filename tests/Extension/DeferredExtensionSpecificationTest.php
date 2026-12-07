@@ -143,6 +143,18 @@ function deferredFunctionResolverFactory(ContainerInterface $container): Paramet
     return new DeferredValueResolver();
 }
 
+test('an invokable object can supply a parameter resolver during container assembly', function (): void {
+    $factory = new class () {
+        public function __invoke(ContainerInterface $container): ParameterResolverInterface
+        {
+            return new DeferredConventionResolver();
+        }
+    };
+    $container = (new ContainerBuilder())->addParameterResolver($factory, priority: 700)->build();
+
+    expect($container->call(static fn(string $fallback): string => $fallback))->toBe('from-deferred-resolver');
+});
+
 test('deferred extension factories can use constructor autowiring during bootstrap', function (): void {
     $container = (new ContainerBuilder())
         ->addAttributeDefinition([DeferredAutowiredAttributeFactory::class, 'attribute'])

@@ -93,6 +93,18 @@ class ContextTarget extends ContextParent
 
 final class InheritedContext extends ContextTarget {}
 
+final class CaseSensitiveEntryId {}
+
+final class RelativeCallback
+{
+    public static function create(): Closure
+    {
+        // The rebound scope and the explicitly spelled type refer to the same PHP class.
+        // @phpstan-ignore class.nameCase (The alternate spelling is intentional.)
+        return static fn(self|caseSensitiveEntryId $value): object => $value;
+    }
+}
+
 #[Attribute(Attribute::TARGET_PARAMETER)]
 final class NoCacheMarker {}
 
@@ -456,4 +468,16 @@ test('variadic intersection and DNF types keep their existing explicit-value con
         ->and($container->call($intersection, [Left::class => $both]))->toBe($both)
         ->and($container->call($dnf))->toBeNull()
         ->and($container->call($dnf, [Other::class => $other]))->toBe($other);
+});
+
+test('relative union types with alternate case use the canonical service candidate once', function (): void {
+    $service = new CaseSensitiveEntryId();
+    $container = builder()->addService(CaseSensitiveEntryId::class, $service)->build();
+
+    $callback = RelativeCallback::create()->bindTo(null, CaseSensitiveEntryId::class);
+    if (!$callback instanceof Closure) {
+        throw new LogicException('Expected a factory callback in the entry class scope.');
+    }
+
+    expect($container->call($callback))->toBe($service);
 });

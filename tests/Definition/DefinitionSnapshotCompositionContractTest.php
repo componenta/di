@@ -196,7 +196,10 @@ test('source and composed snapshots mutate independently without retaining the s
 test('duplicate provider objects passed directly to a composition are rejected', function (bool $nested): void {
     $provider = $nested ? new CompositeResolver(new SnapshotStrategy()) : new SnapshotStrategy();
 
-    expect(fn() => new CompositeResolver($provider, $provider))->toThrow(InvalidConfigurationException::class, 'more than once');
+    expect(fn() => new CompositeResolver($provider, $provider))->toThrow(
+        InvalidConfigurationException::class,
+        sprintf('Entry resolver %s is registered more than once.', $provider::class),
+    );
 })->with(['strategy' => false, 'child composite' => true]);
 
 test('an attached composite has one container mutation authority and cannot be imported as a child', function (): void {
