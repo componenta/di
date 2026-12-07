@@ -58,6 +58,7 @@ final readonly class MutationReport implements FinishMutationSuiteSubscriber
                     'mutator' => $mutation->mutator,
                     'result' => $workerFailure !== null ? 'worker_failure' : $result->value,
                     'diff' => $formatter->format($mutation->diff),
+                    'replacement_sha256' => hash('sha256', $mutation->modifiedSource()),
                     'duration_seconds' => $duration > 0 ? $duration : null,
                     'duration_unavailable_reason' => $duration > 0 ? null : match ($result) {
                         MutationTestResult::None => 'not_run',

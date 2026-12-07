@@ -180,6 +180,8 @@ jobs:
   coverage:
     name: Coverage PHP 8.5
     runs-on: ubuntu-latest
+    outputs:
+      mutation-matrix: ${{ steps.mutation-plan.outputs.matrix }}
 
     steps:
       - name: Checkout
@@ -214,35 +216,27 @@ jobs:
       - name: Enforce coverage and generate Clover report
         run: composer test-coverage -- --coverage-clover coverage.xml
 
-      - name: Check mutation score
-        run: composer test-mutation -- --parallel
+      - name: Verify mutation report validation
+        run: python3 -m unittest discover -s tools -p 'test_mutation_shards.py'
 
-      - name: Require mutation score without timeouts
+      - name: Generate the complete mutation inventory and shard plan
+        id: mutation-plan
         shell: bash
         run: |
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-          report = json.loads(Path('.phpunit.cache/mutation-report.json').read_text())
-          score = report.get('score_without_timeouts')
-          if report.get('complete') is not True or not isinstance(score, (int, float)) or isinstance(score, bool):
-              raise SystemExit('No complete nonempty verified mutation report.')
-          print(f'Pest score: {report.get("pest_score")}; score without timeouts: {score:.2f}%')
-          if not 85 <= score <= 100:
-              raise SystemExit('Mutation score without timeouts must be at least 85%.')
-          PY
+          plan_directory="$RUNNER_TEMP/di-mutation-plan"
+          mkdir "$plan_directory"
+          cp composer.lock "$plan_directory/composer.lock"
+          php -d memory_limit=4G tools/generate-mutation-inventory.php > "$plan_directory/inventory.json"
+          matrix="$(python3 tools/mutation_shards.py "$plan_directory/inventory.json" plan)"
+          printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
 
-      - name: Upload mutation diagnostics
-        if: always()
+      - name: Upload mutation inventory and exact dependency lock
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: mutation-php-8.5
-          path: |
-            .phpunit.cache/mutation-report.json
-            .phpunit.cache/mutation-workers/
-          include-hidden-files: true
-          # Bootstrap failures may occur before either report is written.
-          if-no-files-found: warn
+          name: di-mutation-plan
+          path: ${{ runner.temp }}/di-mutation-plan/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload coverage artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -251,6 +245,123 @@ jobs:
           path: coverage.xml
           if-no-files-found: error
 
+  mutation-shards:
+    name: Mutation PHP 8.5 shard ${{ matrix.shard }}
+    needs: coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 105
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix: ${{ fromJSON(needs.coverage.outputs.mutation-matrix) }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Checkout unified Reflection candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: componenta/reflection
+          ref: 4fa7bbce79c85877f886b2952a51de03d257b972
+          path: .reflection-candidate
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
+        with:
+          php-version: '8.5'
+          coverage: pcov
+          extensions: pdo_sqlite
+          ini-values: memory_limit=2G
+          tools: composer:v2
+
+      - name: Download the exact inventory and dependency lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: di-mutation-plan
+          path: ${{ runner.temp }}/di-mutation-plan/
+
+      - name: Install the planned dependencies
+        shell: bash
+        run: |
+          plan_directory="$RUNNER_TEMP/di-mutation-plan"
+          composer config repositories.reflection-candidate '{"type":"path","url":".reflection-candidate","options":{"symlink":false,"versions":{"componenta/reflection":"3.1.0"}}}'
+          cp "$plan_directory/composer.lock" composer.lock
+          composer install --no-interaction --no-progress --prefer-dist
+          lock_hash="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["lock_sha256"])' "$plan_directory/inventory.json")"
+          printf '%s  composer.lock\n' "$lock_hash" | sha256sum --check
+
+      - name: Test every planned mutation for the shard
+        shell: bash
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          paths="$(python3 tools/mutation_shards.py "$RUNNER_TEMP/di-mutation-plan/inventory.json" paths "$SHARD")"
+          php -d memory_limit=4G -d opcache.enable_cli=0 tests/mutate.php \
+            --mutate "--path=$paths" --everything --compact --parallel
+
+      - name: Upload shard outcomes
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mutation-php-8.5-shard-${{ matrix.shard }}
+          path: .phpunit.cache/mutation-report.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Retain mutation worker diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mutation-workers-php-8.5-shard-${{ matrix.shard }}
+          path: .phpunit.cache/mutation-workers/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+
+  mutation:
+    name: Mutation PHP 8.5
+    needs: [coverage, mutation-shards]
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Download the complete mutation inventory
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: di-mutation-plan
+          path: ${{ runner.temp }}/di-mutation-plan/
+
+      - name: Download shard outcomes
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: mutation-php-8.5-shard-*
+          path: ${{ runner.temp }}/di-mutation-reports/
+
+      - name: Require complete evidence and the global 85% threshold
+        shell: bash
+        run: |
+          python3 tools/mutation_shards.py "$RUNNER_TEMP/di-mutation-plan/inventory.json" aggregate \
+            "$RUNNER_TEMP/di-mutation-reports" "$GITHUB_SHA" "$RUNNER_TEMP/di-mutation-summary.json"
+
+      - name: Require successful shard jobs
+        env:
+          SHARDS_RESULT: ${{ needs.mutation-shards.result }}
+        run: test "$SHARDS_RESULT" = success
+
+      - name: Upload global mutation summary
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mutation-php-8.5
+          path: ${{ runner.temp }}/di-mutation-summary.json
+          if-no-files-found: warn
+
   benchmark:
     name: v4.0.10 vs selected ref benchmark
     if: github.event_name == 'workflow_dispatch'
@@ -258,6 +369,7 @@ jobs:
       - check
       - windows
       - coverage
+      - mutation
     runs-on: ubuntu-latest
 
     steps:

@@ -104,6 +104,7 @@ test('mutation reports retain real worker outcomes and distinguish incomplete ru
                 'mutator' => 'report-fixture',
                 'result' => $result,
                 'diff' => $plainDiff,
+                'replacement_sha256' => hash('sha256', $replacements[$id]),
                 'duration_seconds' => null,
                 'duration_unavailable_reason' => $id === 'pending' ? 'not_run' : 'not_recorded_by_pest',
             ];
