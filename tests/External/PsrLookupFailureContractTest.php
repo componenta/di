@@ -104,6 +104,21 @@ test('a native external container does not offer an invalid autowiring candidate
         ->and(fn() => $parent->get(ConflictingEntry::class))->toThrow(AttributeCompositionException::class);
 });
 
+test('a nested native container preserves the lookup mode across provider retrieval', function (): void {
+    $expected = new ConflictingEntry();
+    $fallback = (new ContainerBuilder())->addService(ConflictingEntry::class, $expected)->build();
+    $child = (new ContainerBuilder())->build();
+    $child->addContainer((new ContainerBuilder())->build());
+    $child->addContainer($fallback);
+
+    $parent = (new ContainerBuilder())->build();
+    $parent->addContainer($child);
+
+    expect($parent->has(ConflictingEntry::class))->toBeTrue()
+        ->and($parent->call(static fn(?ConflictingEntry $entry = null): ?ConflictingEntry => $entry))->toBe($expected)
+        ->and(fn() => $parent->get(ConflictingEntry::class))->toThrow(AttributeCompositionException::class);
+});
+
 #[Lazy, Proxy]
 final readonly class InFlightNativeEntry
 {

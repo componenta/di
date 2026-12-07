@@ -8,11 +8,21 @@ use Closure;
 use Componenta\Caster\CasterInterface;
 use Componenta\Caster\CasterProviderInterface;
 use Componenta\DI\Attribute\Cast;
+use Componenta\DI\Attribute\Composition\AttributeDefinition;
+use Componenta\DI\Attribute\Composition\AttributeDefinitionRegistry;
+use Componenta\DI\Attribute\Composition\AttributePlanBuilder;
 use Componenta\DI\Attribute\EntryId;
 use Componenta\DI\Exception\ResolutionException;
+use Componenta\DI\Object\ObjectPipeline;
+use Componenta\DI\Resolver\Attribute\AttributeHandlerInterface;
+use Componenta\DI\Resolver\Attribute\AttributeProcessor;
+use Componenta\DI\Resolver\Attribute\Handler\CastHandler;
+use Componenta\DI\Resolver\Entry\ObjectCreationContext;
+use Componenta\DI\Resolver\Parameter\ParametersResolver;
 use Componenta\DI\Tests\Support\ContainerBuilder;
 use LogicException;
 use PHPUnit\Framework\Assert;
+use Reflector;
 use RuntimeException;
 use Throwable;
 
@@ -79,6 +89,38 @@ test('Cast rejects a missing required input before invoking the caster', functio
     expect(fn() => $container->call(static fn(#[Cast('fallback')] string $value): string => $value))
         ->toThrow(ResolutionException::class)
         ->and($caster->inputs)->toBe([]);
+});
+
+final class WrappedCastProperty
+{
+    #[Cast('fallback', default: '  property default  ')]
+    public string $value;
+}
+
+test('a forwarding CastHandler uses the property default only for omitted input', function (): void {
+    $caster = new FallbackCaster();
+    $container = (new ContainerBuilder())->addService(CasterProviderInterface::class, $caster)->build();
+    $registry = new AttributeDefinitionRegistry();
+    $plans = new AttributePlanBuilder($registry);
+    $handler = new class (new CastHandler($container)) implements AttributeHandlerInterface {
+        public function __construct(private readonly CastHandler $inner) {}
+
+        public function handle(object $attribute, Reflector $target, ObjectCreationContext $context): void
+        {
+            $this->inner->handle($attribute, $target, $context);
+        }
+    };
+    $registry->register(new AttributeDefinition(Cast::class, $handler));
+    $pipeline = new ObjectPipeline(new AttributeProcessor($plans), new ParametersResolver($plans), $container);
+
+    $omitted = $pipeline->create(WrappedCastProperty::class);
+    $explicitNull = $pipeline->create(WrappedCastProperty::class, ['value' => null]);
+    Assert::assertInstanceOf(WrappedCastProperty::class, $omitted);
+    Assert::assertInstanceOf(WrappedCastProperty::class, $explicitNull);
+
+    expect($omitted->value)->toBe('property default')
+        ->and($explicitNull->value)->toBe('cast-null')
+        ->and($caster->inputs)->toBe(['  property default  ', null]);
 });
 
 final class RecoverableCaster implements CasterInterface, CasterProviderInterface
