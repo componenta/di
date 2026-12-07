@@ -50,6 +50,10 @@ final readonly class MutationReport implements FinishMutationSuiteSubscriber
                     $workerFailures[] = $test->getId();
                     $workerFailureDetails[$test->getId()] = $workerFailure;
                 }
+                $replacement = $mutation->modifiedSourcePath;
+                $replacementHash = is_file($replacement) && is_readable($replacement)
+                    ? hash_file('sha256', $replacement)
+                    : false;
                 $outcomes[] = [
                     'id' => $test->getId(),
                     'file' => $file,
@@ -58,7 +62,7 @@ final readonly class MutationReport implements FinishMutationSuiteSubscriber
                     'mutator' => $mutation->mutator,
                     'result' => $workerFailure !== null ? 'worker_failure' : $result->value,
                     'diff' => $formatter->format($mutation->diff),
-                    'replacement_sha256' => hash('sha256', $mutation->modifiedSource()),
+                    'replacement_sha256' => $replacementHash ?: null,
                     'duration_seconds' => $duration > 0 ? $duration : null,
                     'duration_unavailable_reason' => $duration > 0 ? null : match ($result) {
                         MutationTestResult::None => 'not_run',

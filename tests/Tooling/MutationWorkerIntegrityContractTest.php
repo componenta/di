@@ -134,6 +134,9 @@ test('the mutation gate requires an installed substitution and a valid worker ou
         expect($report['complete'])->toBeFalse()
             ->and($report['pest_score'])->toBeNull()
             ->and($report['score_without_timeouts'])->toBeNull()
+            ->and($report['outcomes'][0]['replacement_sha256'])->toBe(
+                is_file($replacement) ? hash_file('sha256', $replacement) : null,
+            )
             ->and($report['worker_failures'] ?? [])->toBe(['startup'])
             ->and($report['worker_failure_details'] ?? [])->toBe([
                 'startup' => [
