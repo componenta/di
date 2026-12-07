@@ -443,6 +443,48 @@ test('custom standalone delegators refresh a route selected by a previously miss
     expect($container->get('product'))->toEqual(new StandaloneProduct(['decorator' => 'override']));
 });
 
+test('nested standalone decoration preserves the dependencies of each selection', function (bool $inFiber): void {
+    $container = standaloneDelegatedContainer(
+        static function (Container $container): Closure {
+            $route = $container->get('decoration.route');
+            if (!is_string($route)) {
+                throw new LogicException('Expected a decorator service name.');
+            }
+            return boundDecorator($container, $route);
+        },
+        [
+            'decoration.route' => 'decorator',
+            'locale' => 'en',
+            'decorator.en' => standaloneDecorator('initial'),
+            'decorator.fr' => standaloneDecorator('translated'),
+        ],
+    );
+    $container->delegator('decoration.route', static function (string $prefix, ContainerInterface $container): string {
+        $locale = $container->get('locale');
+        if (!is_string($locale)) {
+            throw new LogicException('Expected a locale.');
+        }
+        return $prefix . '.' . $locale;
+    });
+
+    $read = static function () use ($container, $inFiber): mixed {
+        if (!$inFiber) {
+            return $container->get('product');
+        }
+        $fiber = new Fiber(static fn(): mixed => $container->get('product'));
+        $fiber->start();
+        return $fiber->getReturn();
+    };
+    $initial = $read();
+    expect($initial)->toEqual(new StandaloneProduct(['decorator' => 'initial']));
+
+    $container->set('locale', 'fr');
+    expect($read())->toBe($initial);
+
+    $container->set('decorator.en', standaloneDecorator('replacement'));
+    expect($read())->toEqual(new StandaloneProduct(['decorator' => 'replacement']));
+})->with(['main execution' => false, 'Fiber' => true]);
+
 test('external notifications release obsolete IDs as a standalone delegator changes owners', function (bool $registering): void {
     $provider = new class () implements ContainerInterface {
         public string $id = 'owner.initial';

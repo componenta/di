@@ -226,6 +226,33 @@ test('a derived parameter keeps its declaration and default when a reflector is 
         ->and($runtime->parameters->resolveTargets([$target]))->toBe([10]);
 })->with(['published snapshot' => true, 'borrowed source' => false]);
 
+test('a derived parameter uses default metadata from the selected declaration', function (bool $retargetOnRead, int $expected): void {
+    [, $runtime] = new ContainerBuilder()->assemble();
+    $input = new class ($retargetOnRead) extends ReflectionParameter {
+        public function __construct(private readonly bool $retargetOnRead)
+        {
+            parent::__construct(__NAMESPACE__ . '\\answer', 0);
+        }
+
+        public function getDefaultValue(): mixed
+        {
+            if ($this->retargetOnRead) {
+                parent::__construct(__NAMESPACE__ . '\\otherDefault', 0);
+                return parent::getDefaultValue();
+            }
+
+            return 30;
+        }
+    };
+    $target = $runtime->parameters->target($input);
+
+    expect($runtime->parameters->resolveTargets([$target]))->toBe([$expected])
+        ->and($target->reflection->getDeclaringFunction()->getName())->toBe(__NAMESPACE__ . '\\answer');
+})->with([
+    'stable default metadata' => [false, 30],
+    'declaration changes during the read' => [true, 10],
+]);
+
 test('completed phases verify the selected class if deferred arguments retarget the reflector', function (): void {
     $handler = new ClassObserver();
     [, $runtime] = new ContainerBuilder()
