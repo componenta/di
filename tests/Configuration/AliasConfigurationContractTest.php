@@ -40,3 +40,8 @@ test('bulk alias validation reports the first closing edge and its original path
         'bad' => 7,
     ]))->toThrow(CircularDependencyException::class, 'third -> first -> second -> third');
 });
+
+test('standalone alias configuration rejects an empty target at construction', function (): void {
+    expect(fn() => new Container(new CompositeResolver(), (new ContainerBuilder())->build(), ['catalog.default' => '']))
+        ->toThrow(InvalidConfigurationException::class, 'Alias target must be a non-empty DI id.');
+});

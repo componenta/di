@@ -7,13 +7,19 @@ namespace Componenta\DI\Tests\Parameter\ParameterResolverPriorityParity;
 use Componenta\Config\Config;
 use Componenta\Config\DependencyDefinitions;
 use Componenta\Config\Environment;
+use Componenta\DI\Attribute\Composition\AttributeDefinitionRegistry;
+use Componenta\DI\Attribute\Composition\AttributePlanBuilder;
+use Componenta\DI\CallableExecutor;
+use Componenta\DI\CallableResolver;
 use Componenta\DI\ConfigKey;
 use Componenta\DI\Container;
 use Componenta\DI\ContainerFactory;
 use Componenta\DI\Exception\InvalidConfigurationException;
 use Componenta\DI\Resolver\Parameter\ParameterResolutionContext;
 use Componenta\DI\Resolver\Parameter\ParameterResolverInterface;
+use Componenta\DI\Resolver\Parameter\ParametersResolver;
 use Componenta\DI\Resolver\Target\ParameterTarget;
+use Componenta\DI\Tests\Support\ContainerBuilder;
 
 use function Componenta\DI\Tests\Support\fixtureInstance;
 
@@ -79,4 +85,15 @@ test('higher parameter resolver priorities win in the public resolution pipeline
     /** @var Container $container */
     $container = $value->container;
     expect(fixtureInstance($container->make(PriorityResolvedTarget::class), PriorityResolvedTarget::class)->value)->toBe('priority-a');
+});
+
+test('an omitted resolver priority ties explicit zero in the callable pipeline', function (): void {
+    $pipeline = new ParametersResolver(new AttributePlanBuilder(new AttributeDefinitionRegistry()));
+    $pipeline->add(new PriorityResolverA(), 0);
+    $pipeline->add(new PriorityResolverB());
+    $pipeline->seal();
+
+    $executor = new CallableExecutor(new CallableResolver((new ContainerBuilder())->build()), $pipeline);
+
+    expect($executor->call(static fn(string $value): string => $value))->toBe('priority-a');
 });
