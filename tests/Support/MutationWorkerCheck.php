@@ -90,6 +90,12 @@ final class MutationWorkerCheck
         if ($testsRun > 0) {
             // A bootstrap error can reach PHP shutdown without completing any test.
             if (in_array($exitCode, self::TEST_EXIT_CODES, true)) {
+                // Keep evidence that the kernel returned even if an earlier
+                // shutdown handler prevents the completion rename.
+                $completion = $testsRun . ':' . $exitCode;
+                if (file_put_contents(self::$startupRecord, $completion) !== strlen($completion)) {
+                    throw new RuntimeException('Cannot record the mutation worker test outcome.');
+                }
                 self::$completedExitCode = $exitCode;
             }
             return;
@@ -100,19 +106,20 @@ final class MutationWorkerCheck
         self::$startupRecord = null;
     }
 
-    /** @return array{reason:string,exit_code:?int,signal:?int,php_fatal?:array{file:string,line:int}}|null */
+    /** @return array{reason:string,exit_code:?int,signal:?int,php_fatal?:array{file:string,line:int},kernel_completion?:array{tests_run:int,exit_code:int}}|null */
     public function consumeOutcome(MutationTest $test): ?array
     {
         $result = $test->result();
         $timedOut = $result === MutationTestResult::Timeout;
         $process = $timedOut ? null : $this->primaryProcess($test);
-        if ($process?->hasBeenSignaled()) {
-            return self::failure('process_signaled', $process, $process->getTermSignal());
-        }
         $mutation = $test->mutation;
         $source = $mutation->file->getRealPath();
-        if ($source === false) {
-            return self::failure('source_unavailable', $process);
+        $startupKey = $source === false ? null : self::key($source, $mutation->modifiedSourcePath);
+        if ($process?->hasBeenSignaled()) {
+            return $this->failure('process_signaled', $process, $process->getTermSignal(), $startupKey);
+        }
+        if ($startupKey === null) {
+            return $this->failure('source_unavailable', $process);
         }
         $this->ready ??= array_count_values(array_map(
             static function (string $name): string {
@@ -121,7 +128,6 @@ final class MutationWorkerCheck
             },
             scandir($this->directory, SCANDIR_SORT_NONE) ?: [],
         ));
-        $startupKey = self::key($source, $mutation->modifiedSourcePath);
         $started = ($this->ready[$startupKey] ?? 0) > 0;
         // Consume a timeout's startup record first so another run can claim its completed record.
         if ($timedOut && $started) {
@@ -143,9 +149,10 @@ final class MutationWorkerCheck
             }
         }
 
-        return self::failure(
+        return $this->failure(
             $foundCompletion ? 'completion_exit_mismatch' : ($started ? 'shutdown_record_missing' : 'startup_record_missing'),
             $process,
+            recordKey: $startupKey,
         );
     }
 
@@ -163,8 +170,8 @@ final class MutationWorkerCheck
         return $process;
     }
 
-    /** @return array{reason:string,exit_code:?int,signal:?int,php_fatal?:array{file:string,line:int}} */
-    private static function failure(string $reason, ?Process $process, ?int $signal = null): array
+    /** @return array{reason:string,exit_code:?int,signal:?int,php_fatal?:array{file:string,line:int},kernel_completion?:array{tests_run:int,exit_code:int}} */
+    private function failure(string $reason, ?Process $process, ?int $signal = null, ?string $recordKey = null): array
     {
         $failure = ['reason' => $reason, 'exit_code' => $process?->getExitCode(), 'signal' => $signal];
         // Diagnostics belong to the failed process. Retain the PHP location,
@@ -176,8 +183,37 @@ final class MutationWorkerCheck
         ) {
             $failure['php_fatal'] = ['file' => $matches['file'], 'line' => (int) $matches['line']];
         }
+        $completion = $recordKey === null ? null : $this->kernelCompletion($recordKey);
+        if ($completion !== null) {
+            $failure['kernel_completion'] = $completion;
+        }
 
         return $failure;
+    }
+
+    /** @return array{tests_run:int,exit_code:int}|null */
+    private function kernelCompletion(string $recordKey): ?array
+    {
+        $record = null;
+        foreach (scandir($this->directory, SCANDIR_SORT_NONE) ?: [] as $name) {
+            if (!str_starts_with($name, $recordKey . '.')) {
+                continue;
+            }
+            if ($record !== null) {
+                // Several workers may have used the same cached replacement.
+                return null;
+            }
+            $record = $this->directory . '/' . $name;
+        }
+        if ($record === null || !is_readable($record)) {
+            return null;
+        }
+        $completion = file_get_contents($record, false, null, 0, 32);
+        if ($completion === false || preg_match('/\A([1-9]\d*):([012])\z/D', $completion, $matches) !== 1) {
+            return null;
+        }
+
+        return ['tests_run' => (int) $matches[1], 'exit_code' => (int) $matches[2]];
     }
 
     private static function key(string $source, string $override): string

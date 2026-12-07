@@ -236,6 +236,9 @@ test('covered mutations require a valid worker termination', function (string $s
             $source = getenv('PEST_MUTATION_TESTING');
             \Pest\Mutate\Support\StreamWrapper::start($source, getenv('PEST_MUTATION_FILE'));
             \Componenta\DI\Tests\Support\MutationWorkerCheck::acknowledgeStartup();
+            if ($scenario === 'exit-after-startup') {
+                exit(1);
+            }
             match ($scenario) {
                 'signal' => posix_kill(getmypid(), SIGKILL),
                 'signal-on-shutdown' => register_shutdown_function(static fn() => posix_kill(getmypid(), SIGKILL)),
@@ -292,16 +295,29 @@ test('covered mutations require a valid worker termination', function (string $s
         if ($scenario === 'fatal-on-shutdown') {
             expect($details)->toHaveKey('reason', 'completion_exit_mismatch')
                 ->toHaveKey('exit_code', 255)
+                ->toHaveKey('kernel_completion', ['tests_run' => 1, 'exit_code' => 0])
                 ->toHaveKey('php_fatal.file', 'Command line code')
                 ->toHaveKey('php_fatal.line');
             expect((string) file_get_contents($path))->not->toContain('Unhandled shutdown fixture');
         } elseif (str_starts_with($scenario, 'signal')) {
             expect($details)->toHaveKey('reason', 'process_signaled')->toHaveKey('signal', SIGKILL);
+            if ($scenario === 'signal-on-shutdown') {
+                expect($details)->toHaveKey('kernel_completion', ['tests_run' => 1, 'exit_code' => 0]);
+            } else {
+                expect($details)->not->toHaveKey('kernel_completion');
+            }
         } else {
             expect($details)->toBe(match ($scenario) {
                 'no-startup-record' => ['reason' => 'startup_record_missing', 'exit_code' => 2, 'signal' => null],
-                'no-shutdown-record' => ['reason' => 'shutdown_record_missing', 'exit_code' => 1, 'signal' => null],
-                'exit-on-shutdown' => ['reason' => 'completion_exit_mismatch', 'exit_code' => 1, 'signal' => null],
+                'exit-after-startup' => ['reason' => 'shutdown_record_missing', 'exit_code' => 1, 'signal' => null],
+                'no-shutdown-record' => [
+                    'reason' => 'shutdown_record_missing', 'exit_code' => 1, 'signal' => null,
+                    'kernel_completion' => ['tests_run' => 1, 'exit_code' => 0],
+                ],
+                'exit-on-shutdown' => [
+                    'reason' => 'completion_exit_mismatch', 'exit_code' => 1, 'signal' => null,
+                    'kernel_completion' => ['tests_run' => 1, 'exit_code' => 0],
+                ],
                 default => null,
             });
         }
@@ -323,6 +339,7 @@ test('covered mutations require a valid worker termination', function (string $s
     'unchanged fixture' => ['pass', 0, 'untested'],
     'assertion failure' => ['assertion', 100, 'tested'],
     'exit before startup confirmation' => ['no-startup-record', null, 'worker_failure'],
+    'exit after startup, before running a test' => ['exit-after-startup', null, 'worker_failure'],
     'shutdown without confirmation' => ['no-shutdown-record', null, 'worker_failure'],
     'exit changed after a passing test' => ['exit-on-shutdown', null, 'worker_failure'],
     'fatal error after test completion' => ['fatal-on-shutdown', null, 'worker_failure'],

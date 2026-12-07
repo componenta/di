@@ -39,7 +39,8 @@ final class MutationRuntime
             array_push($command, '-c', $ini);
         }
         array_push($command, '-d', 'extension_dir=' . ini_get('extension_dir'));
-        array_push($command, '-d', 'opcache.enable_cli=0');
+        // Pest collects selection coverage in the coordinator before starting workers.
+        array_push($command, '-d', 'opcache.enable_cli=0', '-d', 'pcov.enabled=0');
         if (extension_loaded('mbstring') && !self::loadsMbstring($command)) {
             array_push($command, '-d', 'extension=mbstring');
         }

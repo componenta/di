@@ -117,3 +117,12 @@ test('mutation workers preserve mbstring and the effective memory limit', functi
     'with an ini and CLI extension' => [true, false, '768M'],
     'with an ini extension and unlimited memory' => [true, true, '-1'],
 ]);
+
+test('mutation workers disable the coverage driver inherited from the coordinator', function (): void {
+    $probe = 'echo json_encode([extension_loaded("pcov"), filter_var(ini_get("pcov.enabled"), FILTER_VALIDATE_BOOL)], JSON_THROW_ON_ERROR);';
+    $worker = new Process([...MutationRuntime::command(), '-r', $probe], timeout: 5.0);
+    $worker->run();
+
+    expect($worker->getExitCode())->toBe(0, $worker->getErrorOutput())
+        ->and($worker->getOutput())->toBe('[true,false]');
+})->skip(!filter_var(ini_get('pcov.enabled'), FILTER_VALIDATE_BOOL), 'The coordinator needs PCOV enabled.');
