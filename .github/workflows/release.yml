@@ -139,8 +139,18 @@ jobs:
       - name: Enforce coverage and generate Clover report
         run: composer test-coverage -- --coverage-clover coverage.xml
 
+      - name: Generate the release mutation inventory
+        shell: bash
+        run: php -d memory_limit=4G tools/generate-mutation-inventory.php > "$RUNNER_TEMP/release-mutation-inventory.json"
+
       - name: Check mutation score
         run: composer test-mutation -- --parallel
+
+      - name: Require 85% confirmed detections from the complete inventory
+        shell: bash
+        run: |
+          python3 tools/mutation_shards.py "$RUNNER_TEMP/release-mutation-inventory.json" verify-full \
+            .phpunit.cache/mutation-report.json "$GITHUB_SHA" "$RUNNER_TEMP/release-mutation-summary.json"
 
       - name: Upload coverage artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

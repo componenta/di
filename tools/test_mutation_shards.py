@@ -2,7 +2,7 @@ from collections import Counter
 import copy
 import unittest
 
-from mutation_shards import partition, verify_report
+from mutation_shards import partition, require_confirmed_score, verify_full, verify_report
 
 
 class MutationShardTest(unittest.TestCase):
@@ -72,3 +72,27 @@ class MutationShardTest(unittest.TestCase):
         report['complete'] = True
         with self.assertRaisesRegex(ValueError, 'completion'):
             self.verify(report)
+
+    def test_release_checks_the_full_inventory_and_the_same_confirmed_threshold(self):
+        report = copy.deepcopy(self.report)
+        report['arguments'] = ['tests/mutate.php', '--mutate', '--path=src', '--everything',
+                               '--min=85', '--compact', '--parallel']
+        self.inventory['files'][self.path]['occurrences'] *= 10
+        tested, timeout = report['outcomes']
+        report['outcomes'] = [tested] * 16 + [timeout] * 4
+        report['counts'].update(total=20, tested=16, timeout=4)
+        report['score_without_timeouts'] = 80
+
+        summary = verify_full(self.inventory, report, self.revision)
+        self.assertEqual(summary['pest_score'], 100)
+        with self.assertRaisesRegex(ValueError, 'at least 85%'):
+            require_confirmed_score(summary)
+
+        report['outcomes'][16] = tested
+        report['counts'].update(tested=17, timeout=3)
+        report['score_without_timeouts'] = 85
+        require_confirmed_score(verify_full(self.inventory, report, self.revision))
+
+        report['outcomes'].pop()
+        with self.assertRaisesRegex(ValueError, 'occurrences'):
+            verify_full(self.inventory, report, self.revision)

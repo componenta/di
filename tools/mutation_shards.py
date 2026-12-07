@@ -37,8 +37,9 @@ def occurrence(outcome):
     return (outcome['file'], outcome['line'], outcome['end_line'], outcome['mutator'], outcome['replacement_sha256'])
 
 
-def verify_report(inventory, paths, report, revision):
-    arguments = ['tests/mutate.php', '--mutate', '--path=' + ','.join(paths), '--everything', '--compact', '--parallel']
+def verify_report(inventory, paths, report, revision, arguments=None):
+    if arguments is None:
+        arguments = ['tests/mutate.php', '--mutate', '--path=' + ','.join(paths), '--everything', '--compact', '--parallel']
     if (
         report['schema_version'] != 1
         or report['head'] != revision
@@ -103,7 +104,20 @@ def aggregate(inventory, directory, revision):
             raise ValueError(f'Shard {shard}: {error}') from error
         totals.update(statuses)
 
+    return summarize(totals, revision)
+
+
+def verify_full(inventory, report, revision):
+    arguments = ['tests/mutate.php', '--mutate', '--path=src', '--everything',
+                 f'--min={MINIMUM_SCORE}', '--compact', '--parallel']
+    statuses = verify_report(inventory, sorted(inventory['files']), report, revision, arguments=arguments)
+    return summarize(statuses, revision)
+
+
+def summarize(totals, revision):
     total = sum(totals.values())
+    if not total:
+        raise ValueError('A verified mutation report must be nonempty.')
     confirmed = totals['tested']
     pest_detections = confirmed + totals['timeout']
     complete = not totals['none'] and not totals[WORKER_FAILURE]
@@ -119,6 +133,13 @@ def aggregate(inventory, directory, revision):
     }
 
 
+def require_confirmed_score(summary):
+    if not summary['complete']:
+        raise ValueError('The mutation run did not finish with verified worker outcomes.')
+    if summary['counts']['tested'] < summary['required_detected']:
+        raise ValueError(f'Mutation score without timeouts must be at least {MINIMUM_SCORE}%.')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('inventory', type=Path)
@@ -130,6 +151,10 @@ def main():
     collect.add_argument('directory', type=Path)
     collect.add_argument('revision')
     collect.add_argument('summary', type=Path)
+    full = actions.add_parser('verify-full')
+    full.add_argument('report', type=Path)
+    full.add_argument('revision')
+    full.add_argument('summary', type=Path)
     args = parser.parse_args()
     inventory = json.loads(args.inventory.read_text(encoding='utf-8'))
     if args.action == 'plan':
@@ -139,14 +164,15 @@ def main():
             raise ValueError('Invalid mutation shard.')
         print(','.join(partition(inventory)[args.shard]))
     else:
-        summary = aggregate(inventory, args.directory, args.revision)
+        if args.action == 'aggregate':
+            summary = aggregate(inventory, args.directory, args.revision)
+        else:
+            report = json.loads(args.report.read_text(encoding='utf-8'))
+            summary = verify_full(inventory, report, args.revision)
         contents = json.dumps(summary, indent=2) + '\n'
         args.summary.write_text(contents, encoding='utf-8')
         print(contents, end='')
-        if not summary['complete']:
-            raise ValueError('A mutation shard did not finish with verified worker outcomes.')
-        if summary['counts']['tested'] < summary['required_detected']:
-            raise ValueError(f'Mutation score without timeouts must be at least {MINIMUM_SCORE}%.')
+        require_confirmed_score(summary)
     return 0
 
 
