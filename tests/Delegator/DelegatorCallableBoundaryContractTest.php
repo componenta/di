@@ -10,6 +10,7 @@ use Componenta\DI\Exception\DelegatorException;
 use Componenta\DI\Exception\InvalidCallableException;
 use Componenta\DI\Exception\InvalidConfigurationException;
 use Componenta\DI\Exception\NotFoundException;
+use Componenta\DI\Resolver\Entry\CompositeResolver;
 use Componenta\DI\Resolver\Entry\EntryParameters;
 use Componenta\DI\Resolver\Entry\EntryResolverInterface;
 use Componenta\DI\Tests\Support\ContainerBuilder;
@@ -179,4 +180,54 @@ test('a supplied delegator resolver handles deferred ids while native callables 
 
     expect($result)->toEqual(new Product('base:closure:object:method:static:deferred'))
         ->and($container->get('product'))->toBe($result);
+});
+
+test('retrying delegator selection keeps only its configured dependency', function (): void {
+    $resolver = new class () implements CallableExecutorInterface {
+        public Container $container;
+        private bool $first = true;
+
+        public function call(mixed $callable, array $params = []): never
+        {
+            throw new LogicException('Delegators invoke the selected callable directly.');
+        }
+
+        public function resolve(mixed $callable): callable
+        {
+            if ($callable !== 'catalog.decorator') {
+                throw new LogicException('Expected the catalog decorator.');
+            }
+            if ($this->first) {
+                $this->first = false;
+                $this->container->get('catalog.draft');
+                throw new LogicException('The first decorator selection failed.');
+            }
+
+            return function (Product $entry): Product {
+                $label = $this->container->get('catalog.decorator');
+                if (!is_string($label)) {
+                    throw new LogicException('Expected the current decorator label.');
+                }
+
+                return new Product($entry->value . ':' . $label);
+            };
+        }
+    };
+    $container = new Container(new CompositeResolver(), $resolver, services: [
+        'catalog.product' => new Product('base'),
+        'catalog.draft' => 'draft',
+        'catalog.decorator' => 'ready',
+    ]);
+    $resolver->container = $container;
+    $container->delegator('catalog.product', 'catalog.decorator');
+
+    expect(fn() => $container->get('catalog.product'))->toThrow(DelegatorException::class);
+    $product = $container->get('catalog.product');
+    expect($product)->toEqual(new Product('base:ready'));
+
+    $container->set('catalog.draft', 'new draft');
+    expect($container->get('catalog.product'))->toBe($product);
+
+    $container->set('catalog.decorator', 'published');
+    expect($container->get('catalog.product'))->toEqual(new Product('base:published'));
 });

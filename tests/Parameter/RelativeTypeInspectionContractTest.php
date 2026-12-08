@@ -8,6 +8,7 @@ use Componenta\DI\Resolver\TypeHints;
 use Componenta\DI\Tests\Support\ContainerBuilder;
 use Error;
 use ReflectionClass;
+use ReflectionFunction;
 use ReflectionMethod;
 use ReflectionProperty;
 
@@ -70,6 +71,13 @@ test('native static types use the provided late static context', function (): vo
     expect(fn() => $inspect(null))->not->toThrow(Error::class)
         ->and($inspect(null))->toBe([null, false])
         ->and($inspect(contextualTypeReflection(RelativeTypeChild::class)))->toBe([RelativeTypeChild::class, true]);
+});
+
+test('native never types do not accept runtime values', function (): void {
+    $type = new ReflectionFunction(static fn(): never => throw new \LogicException('Type declaration fixture.'))->getReturnType();
+
+    expect(TypeHints::matches($type, null))->toBeFalse()
+        ->and(TypeHints::matches($type, new \stdClass()))->toBeFalse();
 });
 
 /**
