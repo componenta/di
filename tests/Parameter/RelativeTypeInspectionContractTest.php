@@ -6,10 +6,18 @@ namespace Componenta\DI\Tests\Parameter\RelativeTypeInspectionContract;
 
 use Componenta\DI\Resolver\TypeHints;
 use Componenta\DI\Tests\Support\ContainerBuilder;
+use Error;
 use ReflectionClass;
+use ReflectionMethod;
 use ReflectionProperty;
 
-class RelativeTypeParent {}
+class RelativeTypeParent
+{
+    public function copy(): static
+    {
+        return clone $this;
+    }
+}
 
 final class RelativeTypeChild extends RelativeTypeParent
 {
@@ -49,6 +57,19 @@ test('intersection parameters accept type-keyed objects only when every componen
             IntersectionLeft::class => $partial,
             IntersectionRight::class => $value,
         ]))->toBe($value);
+});
+
+test('native static types use the provided late static context', function (): void {
+    $value = new RelativeTypeChild();
+    $type = new ReflectionMethod($value, 'copy')->getReturnType();
+    $inspect = static fn(?ReflectionClass $context): array => [
+        TypeHints::classOf($type, $context),
+        TypeHints::matches($type, $value, $context),
+    ];
+
+    expect(fn() => $inspect(null))->not->toThrow(Error::class)
+        ->and($inspect(null))->toBe([null, false])
+        ->and($inspect(contextualTypeReflection(RelativeTypeChild::class)))->toBe([RelativeTypeChild::class, true]);
 });
 
 /**

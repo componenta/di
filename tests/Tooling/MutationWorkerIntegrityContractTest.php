@@ -103,11 +103,8 @@ test('the mutation gate requires an installed substitution and a valid worker ou
         $mutation = new Mutation(new SplFileInfo($source, '', ''), 'startup', 'fixture', 1, 1, '', $replacement);
         $suite = new MutationSuite();
         $suite->repository->add($mutation);
-        foreach ($suite->repository->all() as $collection) {
-            foreach ($collection->tests() as $test) {
-                $test->updateResult(MutationTestResult::Tested);
-            }
-        }
+        $test = array_values($suite->repository->all())[0]->tests()[0];
+        $test->updateResult(MutationTestResult::Tested);
 
         $workers = new MutationWorkerCheck($directory . '/workers [current]');
         $workers->start();
@@ -120,6 +117,7 @@ test('the mutation gate requires an installed substitution and a valid worker ou
             'PEST_MUTATION_FILE' => $replacement,
         ]);
         $process->run();
+        $workers->observeFallback($test, $process);
         expect($process->getExitCode())->toBeGreaterThan(0)
             ->and($process->getOutput() . $process->getErrorOutput())->toContain($diagnostic);
 
@@ -148,7 +146,7 @@ test('the mutation gate requires an installed substitution and a valid worker ou
             ->and($report['worker_failure_details'] ?? [])->toBe([
                 'startup' => [
                     'reason' => $throwsAfterSubstitution ? 'shutdown_record_missing' : 'startup_record_missing',
-                    'exit_code' => null,
+                    'exit_code' => $process->getExitCode(),
                     'signal' => null,
                 ],
             ]);
