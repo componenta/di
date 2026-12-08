@@ -15,7 +15,7 @@ use Symfony\Component\Filesystem\Path;
 use Symfony\Component\Process\Exception\ExceptionInterface;
 use Symfony\Component\Process\Process;
 
-/** Saves final outcomes without changing Pest's results or score. */
+/** Records verified outcomes and any retry of an interrupted worker. */
 final readonly class MutationReport implements FinishMutationSuiteSubscriber
 {
     /** @param list<string> $arguments */
@@ -32,6 +32,7 @@ final readonly class MutationReport implements FinishMutationSuiteSubscriber
         $formatter = new OutputFormatter(false);
         $files = [];
         $outcomes = [];
+        $counts = ['tested' => 0, 'untested' => 0, 'timeout' => 0, 'uncovered' => 0, 'none' => 0];
         $workerFailures = [];
         $workerFailureDetails = [];
         foreach ($event->mutationSuite->repository->all() as $collection) {
@@ -46,6 +47,25 @@ final readonly class MutationReport implements FinishMutationSuiteSubscriber
                     MutationTestResult::None, MutationTestResult::Uncovered => null,
                     default => $this->workers?->consumeOutcome($test),
                 };
+                $retry = null;
+                if ($workerFailure !== null && $result !== MutationTestResult::Timeout
+                    && in_array($workerFailure['reason'], ['shutdown_record_missing', 'completion_exit_mismatch', 'process_signaled'], true)
+                ) {
+                    $attempt = $this->workers?->retryOutcome($test);
+                    if ($attempt !== null) {
+                        $retry = [
+                            'primary_result' => $result->value,
+                            'primary_failure' => $workerFailure,
+                            'result' => $attempt['result']?->value,
+                            'failure' => $attempt['failure'],
+                            'kernel_completion' => $attempt['kernel_completion'],
+                        ];
+                        if ($attempt['failure'] === null && $attempt['result'] !== null) {
+                            $result = $attempt['result'];
+                            $workerFailure = null;
+                        }
+                    }
+                }
                 if ($workerFailure !== null) {
                     $workerFailures[] = $test->getId();
                     $workerFailureDetails[$test->getId()] = $workerFailure;
@@ -54,7 +74,8 @@ final readonly class MutationReport implements FinishMutationSuiteSubscriber
                 $replacementHash = is_file($replacement) && is_readable($replacement)
                     ? hash_file('sha256', $replacement)
                     : false;
-                $outcomes[] = [
+                ++$counts[$result->value];
+                $outcome = [
                     'id' => $test->getId(),
                     'file' => $file,
                     'line' => $mutation->startLine,
@@ -70,6 +91,10 @@ final readonly class MutationReport implements FinishMutationSuiteSubscriber
                         default => 'not_recorded_by_pest',
                     },
                 ];
+                if ($retry !== null) {
+                    $outcome['worker_retry'] = $retry;
+                }
+                $outcomes[] = $outcome;
             }
         }
 
@@ -77,8 +102,8 @@ final readonly class MutationReport implements FinishMutationSuiteSubscriber
         foreach (['pestphp/pest', 'pestphp/pest-plugin-mutate', 'phpunit/phpunit', 'nikic/php-parser'] as $package) {
             $tools[$package] = InstalledVersions::isInstalled($package) ? InstalledVersions::getPrettyVersion($package) : null;
         }
-        $repository = $event->mutationSuite->repository;
-        $complete = $repository->notRun() === 0 && $workerFailures === [];
+        $total = count($outcomes);
+        $complete = $counts['none'] === 0 && $workerFailures === [];
         $report = [
             'schema_version' => 1,
             'created_at' => gmdate('Y-m-d\TH:i:s\Z'),
@@ -89,19 +114,12 @@ final readonly class MutationReport implements FinishMutationSuiteSubscriber
             'tools' => $tools,
             'arguments' => $this->arguments,
             'files' => $files,
-            'counts' => [
-                'total' => $repository->total(),
-                'tested' => $repository->tested(),
-                'untested' => $repository->untested(),
-                'timeout' => $repository->timedOut(),
-                'uncovered' => $repository->uncovered(),
-                'none' => $repository->notRun(),
-            ],
-            'pest_score' => $workerFailures === [] ? $event->mutationSuite->score() : null,
+            'counts' => ['total' => $total, ...$counts],
+            'pest_score' => $workerFailures === [] ? ($counts['tested'] + $counts['timeout']) / max(1, $total) * 100 : null,
             // Pest counts timeouts as detected mutations. Keep that metric
             // intact, but require a complete, nonempty run for the stricter score.
-            'score_without_timeouts' => $complete && $repository->total() > 0
-                ? $repository->tested() / $repository->total() * 100
+            'score_without_timeouts' => $complete && $total > 0
+                ? $counts['tested'] / $total * 100
                 : null,
             'outcomes' => $outcomes,
         ];

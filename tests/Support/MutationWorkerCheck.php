@@ -10,10 +10,18 @@ use Pest\Mutate\Support\MutationTestResult;
 use ReflectionProperty;
 use RuntimeException;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\Exception\ExceptionInterface;
+use Symfony\Component\Process\Exception\ProcessSignaledException;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
 use WeakMap;
 
-/** Verifies installed replacements and the termination of mutation workers. */
+/**
+ * Verifies installed replacements and the termination of mutation workers.
+ *
+ * @phpstan-type KernelCompletion array{tests_run:int,exit_code:int}
+ * @phpstan-type WorkerFailure array{reason:string,exit_code:?int,signal:?int,php_fatal?:array{file:string,line:int,class?:string},kernel_completion?:KernelCompletion}
+ */
 final class MutationWorkerCheck
 {
     public const string ENVIRONMENT_KEY = 'COMPONENTA_DI_MUTATION_WORKERS';
@@ -118,12 +126,46 @@ final class MutationWorkerCheck
         $this->fallbackWorkers[$test] = [self::startupNonce($process), $process->getExitCode()];
     }
 
-    /** @return array{reason:string,exit_code:?int,signal:?int,php_fatal?:array{file:string,line:int,class?:string},kernel_completion?:array{tests_run:int,exit_code:int}}|null */
+    /** @return WorkerFailure|null */
     public function consumeOutcome(MutationTest $test): ?array
     {
-        $result = $test->result();
-        $timedOut = $result === MutationTestResult::Timeout;
+        return $this->inspectOutcome($test, $test->result(), $this->primaryProcess($test))[0];
+    }
+
+    /** @return array{result:?MutationTestResult,failure:?WorkerFailure,kernel_completion:?KernelCompletion}|null */
+    public function retryOutcome(MutationTest $test): ?array
+    {
         $process = $this->primaryProcess($test);
+        if ($process === null || !$process->isTerminated()) {
+            return null;
+        }
+
+        // Symfony resets process state on clone and retains the command, filter,
+        // replacement environment and deadline. Start after the other workers finish.
+        $retry = clone $process;
+        try {
+            $retry->run();
+        } catch (ProcessTimedOutException) {
+            return ['result' => MutationTestResult::Timeout, 'failure' => self::failure('retry_timeout', null), 'kernel_completion' => null];
+        } catch (ProcessSignaledException) {
+            // Inspect the signal and the new worker's own evidence below.
+        } catch (ExceptionInterface) {
+            return ['result' => null, 'failure' => self::failure('retry_process_error', null), 'kernel_completion' => null];
+        }
+
+        $result = $retry->isSuccessful() ? MutationTestResult::Untested : MutationTestResult::Tested;
+        [$failure, $completion] = $this->inspectOutcome($test, $result, $retry, requireCompletion: true);
+        return ['result' => $result, 'failure' => $failure, 'kernel_completion' => $completion];
+    }
+
+    /** @return array{?WorkerFailure,?KernelCompletion} */
+    private function inspectOutcome(
+        MutationTest $test,
+        MutationTestResult $result,
+        ?Process $process,
+        bool $requireCompletion = false,
+    ): array {
+        $timedOut = $result === MutationTestResult::Timeout;
         [$nonce, $exit] = $process === null
             ? ($this->fallbackWorkers[$test] ?? [null, null])
             : [self::startupNonce($process), $process->getExitCode()];
@@ -140,24 +182,31 @@ final class MutationWorkerCheck
             : ($started ? $record : null);
 
         if (!$timedOut && $process?->hasBeenSignaled()) {
-            return self::failure('process_signaled', $exit, $process->getTermSignal(), $process, $evidence);
+            return [self::failure('process_signaled', $exit, $process->getTermSignal(), $process, $evidence), null];
         }
         if ($source === false) {
-            return self::failure('source_unavailable', $timedOut ? null : $exit, process: $timedOut ? null : $process);
+            return [self::failure('source_unavailable', $timedOut ? null : $exit, process: $timedOut ? null : $process), null];
         }
         if ($timedOut && $evidence !== null) {
-            return null;
+            return [null, null];
         }
         if ($completed !== null && $completed === $exit && ($completed === 0) === ($result === MutationTestResult::Untested)) {
-            return null;
+            if (!$requireCompletion) {
+                return [null, null];
+            }
+            $completion = $evidence === null ? null : self::kernelCompletion($evidence);
+            if (($completion['exit_code'] ?? null) === $completed) {
+                return [null, $completion];
+            }
+            return [self::failure('invalid_retry_completion', $exit, process: $process, record: $evidence), null];
         }
 
-        return self::failure(
+        return [self::failure(
             $completed !== null ? 'completion_exit_mismatch' : ($started ? 'shutdown_record_missing' : 'startup_record_missing'),
             $timedOut ? null : $exit,
             process: $timedOut ? null : $process,
             record: $evidence,
-        );
+        ), null];
     }
 
     private function primaryProcess(MutationTest $test): ?Process
@@ -193,7 +242,7 @@ final class MutationWorkerCheck
         return null;
     }
 
-    /** @return array{reason:string,exit_code:?int,signal:?int,php_fatal?:array{file:string,line:int,class?:string},kernel_completion?:array{tests_run:int,exit_code:int}} */
+    /** @return WorkerFailure */
     private static function failure(string $reason, ?int $exit, ?int $signal = null, ?Process $process = null, ?string $record = null): array
     {
         $failure = ['reason' => $reason, 'exit_code' => $exit, 'signal' => $signal];
@@ -218,7 +267,7 @@ final class MutationWorkerCheck
         return $failure;
     }
 
-    /** @return array{tests_run:int,exit_code:int}|null */
+    /** @return KernelCompletion|null */
     private static function kernelCompletion(string $record): ?array
     {
         if (!is_readable($record)) {

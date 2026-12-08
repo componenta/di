@@ -37,6 +37,34 @@ def occurrence(outcome):
     return (outcome['file'], outcome['line'], outcome['end_line'], outcome['mutator'], outcome['replacement_sha256'])
 
 
+def verify_worker_retry(outcome):
+    retry = outcome['worker_retry']
+    if not isinstance(retry, dict) or retry.get('primary_result') not in ('tested', 'untested'):
+        raise ValueError('Shard worker retry lacks an interrupted primary outcome.')
+    primary = retry.get('primary_failure')
+    if not isinstance(primary, dict) or primary.get('reason') not in (
+        'shutdown_record_missing', 'completion_exit_mismatch', 'process_signaled'
+    ):
+        raise ValueError('Shard worker retry lacks a recognized primary failure.')
+
+    failure = retry.get('failure')
+    completion = retry.get('kernel_completion')
+    if failure is not None:
+        if (not isinstance(failure, dict) or not isinstance(failure.get('reason'), str)
+                or outcome['result'] != WORKER_FAILURE or completion is not None):
+            raise ValueError('Shard worker retry with a failure changed the outcome.')
+        return
+
+    result = retry.get('result')
+    if result not in ('tested', 'untested') or result != outcome['result'] or not isinstance(completion, dict):
+        raise ValueError('Shard worker retry lacks a verified test outcome.')
+    tests_run = completion.get('tests_run')
+    exit_code = completion.get('exit_code')
+    if (type(tests_run) is not int or tests_run < 1 or type(exit_code) is not int
+            or exit_code not in (0, 1, 2) or (exit_code == 0) != (result == 'untested')):
+        raise ValueError('Shard worker retry has inconsistent test completion evidence.')
+
+
 def verify_report(inventory, paths, report, revision, arguments=None):
     if arguments is None:
         arguments = ['tests/mutate.php', '--mutate', '--path=' + ','.join(paths), '--everything', '--compact', '--parallel']
@@ -60,6 +88,9 @@ def verify_report(inventory, paths, report, revision, arguments=None):
     outcomes = report['outcomes']
     if report['files'] != expected_files or Counter(map(occurrence, outcomes)) != expected_occurrences:
         raise ValueError('Shard source or mutation occurrences differ from the inventory.')
+    for outcome in outcomes:
+        if 'worker_retry' in outcome:
+            verify_worker_retry(outcome)
 
     statuses = Counter(outcome['result'] for outcome in outcomes)
     if statuses.keys() - {*RAW_STATUSES, WORKER_FAILURE}:

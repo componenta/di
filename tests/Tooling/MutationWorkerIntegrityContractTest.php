@@ -197,7 +197,8 @@ test('covered mutations require a valid worker termination', function (string $s
             throw new RuntimeException('Cannot locate the covered mutation fixture.');
         }
         $replacement = $directory . '/replacement.php';
-        file_put_contents($replacement, $scenario === 'assertion' ? '<?php return 41;' : '<?php return 42;');
+        $changesValue = in_array($scenario, ['assertion', 'retry-assertion'], true);
+        file_put_contents($replacement, $changesValue ? '<?php return 41;' : '<?php return 42;');
         $mutation = new Mutation(new SplFileInfo($source, '', ''), 'primary', 'fixture', 1, 1, '', $replacement);
         $suite = new MutationSuite();
         $suite->repository->add($mutation);
@@ -234,6 +235,14 @@ test('covered mutations require a valid worker termination', function (string $s
             $source = getenv('PEST_MUTATION_TESTING');
             \Pest\Mutate\Support\StreamWrapper::start($source, getenv('PEST_MUTATION_FILE'));
             \Componenta\DI\Tests\Support\MutationWorkerCheck::acknowledgeStartup();
+            if (str_starts_with($scenario, 'retry-')) {
+                $attempts = $argv[3] . '.attempts';
+                if (!is_file($attempts)) {
+                    file_put_contents($attempts, '1');
+                    exit(2);
+                }
+                file_put_contents($attempts, '2', FILE_APPEND);
+            }
             if ($scenario === 'exit-after-startup') {
                 exit(1);
             }
@@ -242,7 +251,7 @@ test('covered mutations require a valid worker termination', function (string $s
                 'signal-on-shutdown' => register_shutdown_function(static fn() => posix_kill(getmypid(), SIGKILL)),
                 'exit-on-shutdown' => register_shutdown_function(static fn() => exit(1)),
                 'fatal-on-shutdown' => register_shutdown_function(static fn() => throw new \RuntimeException('Unhandled shutdown fixture')),
-                'timeout' => sleep(10),
+                'timeout', 'retry-timeout' => sleep(10),
                 default => null,
             };
             $testExitCode = new \PHPUnit\TextUI\Application()->run([
@@ -288,6 +297,24 @@ test('covered mutations require a valid worker termination', function (string $s
             ->and($report)->toHaveKey('outcomes.0.file', 'source.php')
             ->and($report)->toHaveKey('outcomes.0.result', $outcome)
             ->and($report['worker_failures'] ?? [])->toBe($score === null ? ['primary'] : []);
+        if (str_starts_with($scenario, 'retry-')) {
+            expect(file_get_contents($fixture . '.attempts'))->toBe('12')
+                ->and($report)->toHaveKey('outcomes.0.worker_retry.primary_result', 'tested')
+                ->toHaveKey('outcomes.0.worker_retry.primary_failure.reason', 'shutdown_record_missing');
+            if ($scenario === 'retry-timeout') {
+                expect($report)->toHaveKey('outcomes.0.worker_retry.failure.reason', 'retry_timeout')
+                    ->toHaveKey('score_without_timeouts', null);
+            } else {
+                expect($report)->toHaveKey('outcomes.0.worker_retry.kernel_completion', [
+                    'tests_run' => 1,
+                    'exit_code' => $changesValue ? 1 : 0,
+                ])->toHaveKey('score_without_timeouts', $score);
+            }
+        } elseif ($scenario === 'timeout') {
+            expect($report)->not->toHaveKey('outcomes.0.worker_retry');
+        } elseif ($scenario === 'exit-after-startup') {
+            expect($report)->toHaveKey('outcomes.0.worker_retry.failure.reason', 'shutdown_record_missing');
+        }
         $failureDetails = $report['worker_failure_details'] ?? [];
         $details = is_array($failureDetails) ? ($failureDetails['primary'] ?? null) : null;
         if ($scenario === 'fatal-on-shutdown') {
@@ -308,6 +335,7 @@ test('covered mutations require a valid worker termination', function (string $s
             expect($details)->toBe(match ($scenario) {
                 'no-startup-record' => ['reason' => 'startup_record_missing', 'exit_code' => 2, 'signal' => null],
                 'exit-after-startup' => ['reason' => 'shutdown_record_missing', 'exit_code' => 1, 'signal' => null],
+                'retry-timeout' => ['reason' => 'shutdown_record_missing', 'exit_code' => 2, 'signal' => null],
                 'no-shutdown-record' => [
                     'reason' => 'shutdown_record_missing', 'exit_code' => 1, 'signal' => null,
                     'kernel_completion' => ['tests_run' => 1, 'exit_code' => 0],
@@ -344,4 +372,7 @@ test('covered mutations require a valid worker termination', function (string $s
     'signal during fixture' => ['signal', null, 'worker_failure'],
     'signal during shutdown' => ['signal-on-shutdown', null, 'worker_failure'],
     'timeout' => ['timeout', 100, 'timeout'],
+    'retry confirms a failing test' => ['retry-assertion', 100, 'tested'],
+    'retry confirms a surviving mutation' => ['retry-pass', 0, 'untested'],
+    'retry reaches its deadline' => ['retry-timeout', null, 'worker_failure'],
 ]);

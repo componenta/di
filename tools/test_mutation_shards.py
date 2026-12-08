@@ -73,6 +73,29 @@ class MutationShardTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'completion'):
             self.verify(report)
 
+    def test_requires_a_completed_test_run_for_a_recovered_worker(self):
+        report = copy.deepcopy(self.report)
+        retry = {
+            'primary_result': 'tested',
+            'primary_failure': {'reason': 'shutdown_record_missing', 'exit_code': 2, 'signal': None},
+            'result': 'tested',
+            'failure': None,
+            'kernel_completion': {'tests_run': 1, 'exit_code': 1},
+        }
+        report['outcomes'][0]['worker_retry'] = retry
+        self.assertEqual(self.verify(report), Counter(tested=1, timeout=1))
+
+        for invalid in (
+            {'primary_result': 'timeout'},
+            {'failure': {'reason': 'retry_timeout'}},
+            {'kernel_completion': {'tests_run': 0, 'exit_code': 1}},
+            {'kernel_completion': {'tests_run': 1, 'exit_code': 0}},
+        ):
+            with self.subTest(invalid=invalid):
+                report['outcomes'][0]['worker_retry'] = {**retry, **invalid}
+                with self.assertRaisesRegex(ValueError, 'retry'):
+                    self.verify(report)
+
     def test_release_checks_the_full_inventory_and_the_same_confirmed_threshold(self):
         report = copy.deepcopy(self.report)
         report['arguments'] = ['tests/mutate.php', '--mutate', '--path=src', '--everything',
