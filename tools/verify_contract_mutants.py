@@ -25,15 +25,9 @@ CASES = [
     (
         "wrong underlying validation exception",
         REQUEST_HANDLER,
-        """        $this->validationProvider->provide($typeName)?->validate(
-            $data,
-            new Context([ContextInterface::THROW_ON_FAILURE_ATTRIBUTE => true]),
-        );""",
+        "        $this->validateData($typeName, $rawData);",
         """        try {
-            $this->validationProvider->provide($typeName)?->validate(
-                $data,
-                new Context([ContextInterface::THROW_ON_FAILURE_ATTRIBUTE => true]),
-            );
+            $this->validateData($typeName, $rawData);
         } catch (\\RuntimeException $error) {
             throw new \\LogicException($error->getMessage(), previous: $error);
         }""",
