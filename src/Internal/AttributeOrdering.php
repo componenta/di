@@ -8,6 +8,7 @@ use Componenta\DI\Attribute\Composition\AttributeUsage;
 use Componenta\DI\Exception\AttributeCompositionException;
 use Componenta\DI\Resolver\Attribute\AttributeHandlerInterface;
 use Componenta\DI\Resolver\Attribute\AttributePhase;
+use LogicException;
 use ReflectionClass;
 use ReflectionMethod;
 use ReflectionParameter;
@@ -128,7 +129,7 @@ final class AttributeOrdering
             $pending = array_keys($edges[$from] ?? []);
             $visited = [];
             while ($pending !== []) {
-                $index = array_pop($pending);
+                $index = array_pop($pending) ?? throw new LogicException('Attribute phase traversal reached an empty stack.');
                 if (isset($visited[$index])) {
                     continue;
                 }
