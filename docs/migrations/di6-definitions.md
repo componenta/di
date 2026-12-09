@@ -21,7 +21,7 @@ $container->set(
 );
 ```
 
-`ClassDefinition` does not execute DI attributes on the target class or its members, even if `autowire()` is enabled. Its type-based fallback fills only missing arguments. `Definition::reference()` is an argument descriptor; it cannot be registered as a standalone entry using the built-in strategies. Explicit factory callables still receive a compatible prefix of `(ContainerValue, array)`.
+`ClassDefinition` does not execute DI attributes on the target class or its members, even if `autowire()` is enabled. Its type-based fallback fills only missing arguments. `Definition::reference()` is an argument descriptor; it cannot be registered as a standalone entry using the built-in strategies. Explicit factories are invoked with `(ContainerValue, array)`; user-defined callables may declare only the compatible prefix they need. See [factory argument rules](../guide/definitions.md#factories).
 
 ## Custom definition strategies
 
@@ -63,7 +63,7 @@ try {
 
 `MutationRetirementException` extends `InvalidConfigurationException`, so catch the specific type first. Its `id` and `causes` properties identify the affected mutation and ordered cleanup errors. Independently completed nested changes are not rolled back.
 
-A missing *requested* entry produces a PSR-11 not-found exception; failure to obtain a dependency within an existing entry is a resolution failure.
+The PSR-11 boundary applies to `get()`: a missing requested entry raises `NotFoundException`, while a not-found exception from resolving a selected entry becomes `ResolutionException` with the original cause. `make()` is a separate creation API and may preserve the DI `NotFoundException` of a missing dependency. Review handlers that treat every not-found exception from `make()` as absence of the requested entry. See [lookup and creation failures](../api/exceptions.md#lookup-and-creation-failures).
 
 ## Before upgrading
 

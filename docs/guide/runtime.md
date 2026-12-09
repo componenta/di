@@ -18,7 +18,7 @@ Componenta-owned exceptions implement `Componenta\DI\Exception\ExceptionInterfac
 
 | Exception | Meaning |
 | --- | --- |
-| `NotFoundException` | The requested entry does not exist. |
+| `NotFoundException` | An entry ID is unavailable; see the different `get()` and `make()` boundaries below. |
 | `ResolutionException` | Construction or dependency resolution failed. |
 | `CircularDependencyException` | A circular resolution was detected. |
 | `ConcurrentResolutionException` | Resolution conflicts with another active execution. |
@@ -27,8 +27,8 @@ Componenta-owned exceptions implement `Componenta\DI\Exception\ExceptionInterfac
 | `DelegatorException` | Delegator resolution or invocation failed. |
 | `MutationRetirementException` | A mutation committed, but releasing replaced values failed. |
 
-Errors from a selected factory or constructor are reported under the owning resolution boundary and may preserve the original exception in `getPrevious()`. An exception thrown by the body of an explicitly invoked callable propagates unchanged once invocation begins.
+For `get()`, a missing requested entry raises `NotFoundException`, while a not-found exception raised during resolution of an existing entry becomes `ResolutionException` for that requested ID. `make()` can instead preserve the original DI `NotFoundException` of a missing dependency. Foreign failures may be wrapped with the cause available through `getPrevious()`. Explicit native callable invocation preserves PHP binding and target-body failures. See [Exceptions and diagnostics](../api/exceptions.md#lookup-and-creation-failures).
 
-A failed registration that was rejected before publication leaves its previous binding intact. If releasing replaced values fails *after* a mutation commits, `MutationRetirementException` exposes the affected `id` and the ordered `causes` array; do not blindly retry the registration. Independently completed nested mutations are not rolled back.
+A failed registration that was rejected before publication leaves its previous binding intact. If releasing replaced values fails *after* a mutation commits, `MutationRetirementException` exposes the affected `id` (which can be `null` for a mutation without a single entry ID) and the ordered `causes` array; do not blindly retry the registration. Independently completed nested mutations are not rolled back.
 
 See [Definition migration](../migrations/di6-definitions.md) for error-handling changes.

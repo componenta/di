@@ -1,11 +1,11 @@
 # Exceptions and diagnostics
 
-Exception classes belong to `Componenta\DI\Exception`. `ExceptionInterface` extends both `Throwable` and PSR-11 `ContainerExceptionInterface`. Where DI wraps a foreign failure, the original is available via `getPrevious()`. Once the target of an explicit `call()` begins executing, the target's own exceptions pass through unchanged.
+Exception classes belong to `Componenta\DI\Exception`. `ExceptionInterface` extends both `Throwable` and PSR-11 `ContainerExceptionInterface`. Where DI wraps a foreign failure, the original is available via `getPrevious()`. For an explicit `call()`, native PHP argument-binding errors and throwables from the target propagate unchanged once native invocation begins. See [Callable invocation](callables.md) for the preparation boundary.
 
 | Type | Meaning and public details |
 | --- | --- |
 | `ExceptionInterface` | Common marker contract. |
-| `NotFoundException` | Requested container ID has no entry; `$id`, `forService(string $id, ?Throwable $previous = null)`. Implements PSR-11 `NotFoundExceptionInterface`. |
+| `NotFoundException` | An entry lookup failed to find an ID; `$id`, `forService(string $id, ?Throwable $previous = null)`. Implements PSR-11 `NotFoundExceptionInterface`. See lookup boundaries below. |
 | `ResolutionException` | Service/parameter/property creation failed; `forService()`, `forMissingService()`, `forNonObject()`, `forParameter()`, `forProperty()` factory methods. |
 | `CircularDependencyException` | Cyclic service or alias chain; readable `$chain`, `forService(array $chain)`, `forAlias(array $chain)`. |
 | `ConcurrentResolutionException` | Another active execution is constructing an incompatible shared entry; `forService(string $id)`. |
@@ -13,11 +13,17 @@ Exception classes belong to `Componenta\DI\Exception`. `ExceptionInterface` exte
 | `AttributeCompositionException` | Incompatible attribute composition, subclass of `InvalidConfigurationException`. |
 | `DelegatorException` | Delegator failure; readable `$entryId`, `forEntry(string $id, Throwable $previous)`. |
 | `InvalidCallableException` | Invalid callable; `$callableType`, `$callableDescription`; `forValue()`, `forMethod()`, `forNonInvokable()`, `forMissingService()`. |
-| `MutationRetirementException` | Mutation already committed but releasing replaced values failed; `$id` and ordered, nonempty `$causes`. Subclass of `InvalidConfigurationException`. |
+| `MutationRetirementException` | Mutation already committed but releasing replaced values failed; nullable `$id` and ordered, nonempty list of throwables `$causes`. `getPrevious()` returns the first cause. Subclass of `InvalidConfigurationException`. |
 | `RequestDataConflictException` | Different values for one request key from separate sources; `$key`, `$existingSource`, `$incomingSource`. |
 | `RequestParameterSourceConflictException` | HTTP-mapped input conflicts with an explicitly sourced DTO parameter; `$dtoClass`, `$key`, `$source`, `$parameter`. |
 | `ParameterDiagnostic` | Readonly snapshot of `$name`, `$position`, `$type`, `$context`. |
 | `PropertyDiagnostic` | Readonly snapshot of `$name`, `$class`, `$type`. |
+
+## Lookup and creation failures
+
+`Container::get($id)` distinguishes an unavailable requested entry (`NotFoundException`) from a failure while resolving a selected entry. A not-found exception from a nested lookup, factory, delegator or claiming external provider is wrapped as `ResolutionException` for the requested ID, retaining the cause in `getPrevious()`. Other DI exceptions can propagate directly. `has()` can report an entry as known even when resolution fails.
+
+`Container::make($entry)` is an object-creation API rather than a PSR-11 lookup. It can propagate an existing DI `NotFoundException` from a missing dependency without replacing its ID. Do not interpret every `NotFoundException` from `make()` as proof that the requested class or definition is absent. Inspect the exception and its cause.
 
 ## ResolutionException fields
 
