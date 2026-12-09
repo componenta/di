@@ -9,7 +9,9 @@ public function create(Config $config, DependencyDefinitions $dependencies): Con
 public function createWithTargetedAttributeDiscovery(Config $config, DependencyDefinitions $dependencies): ContainerValue;
 ```
 
-Both methods assemble the container and return `Componenta\Config\ContainerValue`, containing the container and the supplied configuration. The second restricts autoload checks to attributes declared on the current target; it is an alternative to the normal discovery policy.
+Both methods accept `Componenta\Config\Config` and `Componenta\Config\DependencyDefinitions`, and return `Componenta\Config\ContainerValue`. Its public readonly `container` property is declared as `Psr\Container\ContainerInterface` and contains a `Componenta\DI\Container` when constructed by this factory; `config` holds the supplied `Config`. The second factory method restricts autoload checks to attributes declared on the current target; it is an alternative to the normal discovery policy.
+
+`ContainerValue::get(string $id, ?string $type = null): mixed` forwards lookup to the container and, when a type is supplied, checks the result against that class or interface. A mismatch throws `Componenta\Config\Exception\InvalidContainerValueException`. This second parameter belongs to `ContainerValue`, not `Container::get()`. For the complete wrapper API, including `find()`, see [Config 4 container helpers](https://github.com/componenta/config/blob/v4.0.0/README.md#container-helpers).
 
 ## Container
 
@@ -19,7 +21,7 @@ Both methods assemble the container and return `Componenta\Config\ContainerValue
 | --- | --- |
 | `get(string $id): mixed` | Retrieve the shared local result, or delegate to an owning external container. |
 | `has(string $id): bool` | Determine whether an identifier is known; it does not guarantee successful construction. |
-| `make(string $entry, array $params = []): object` | Create an object through the local definition/fallback path; bypass sharing and delegators. |
+| `make(string $entry, array $params = []): object` | Create an object through the local definition/fallback path; bypass sharing, external lookup and delegators for this entry. Nested dependencies can still use normal container lookups. |
 | `call(mixed $callable, array $params = []): mixed` | Resolve callable parameters and invoke the target. |
 | `resolve(mixed $callable): callable` | Resolve a callable specification without invoking it. |
 | `makeLazy(string $class, callable $initializer): object` | Construct a deferred native lazy ghost through the selected proxy factory. |
@@ -42,7 +44,9 @@ public function __construct(
 );
 ```
 
-Direct use requires explicitly assembled collaborators. `ContainerFactory` is the normal application entry point and registers the built-in services and collaborators.
+`EntryResolverInterface` in the constructor belongs to `Componenta\DI\Resolver\Entry`. Direct use requires explicitly assembled collaborators. `ContainerFactory` is the normal application entry point and registers the built-in services and collaborators.
+
+Ordinary `get()` lookup consults external providers in registration order before local entries, except for protected identifiers and aliases resolving to them. External results are not processed by local delegators. See [lookup and object creation](../guide/container.md#lookup-and-object-creation) for the distinction between lookup and creation.
 
 `set()`, `alias()`, `delegator()` and `addContainer()` cannot replace protected core services. Mutations invalidate affected cached values. `MutationRetirementException` denotes an already committed mutation whose replaced values failed to release. See [Runtime behavior](../guide/runtime.md).
 

@@ -12,9 +12,9 @@ $created = $container->make(Service::class, ['id' => 42]);
 
 - `get(string $id): mixed` returns the shared result of a local entry, including its delegators; a registered external container controls its own values and sharing.
 - `has(string $id): bool` tests whether an entry is known. It can return `true` even if resolution would fail.
-- `make(string $entry, array $params = []): object` creates through a local definition or fallback resolver, bypassing shared values, external containers and delegators. Its result must be an object. Factories may deliberately return an existing instance.
+- `make(string $entry, array $params = []): object` creates through a local definition or fallback resolver, bypassing shared results, external lookup and delegators for the requested entry. Dependencies resolved during creation can still use ordinary container lookups, including external providers. The result must be an object; factories may deliberately return an existing instance.
 
-Without an explicit binding, a concrete class can be created using reflection and constructor injection. Explicit bindings take precedence.
+Without a local explicit binding, a concrete class can be created using reflection and constructor injection. Local explicit bindings take precedence over local autowiring. For ordinary `get()` lookups, registered external containers are consulted in registration order before serving a local entry; protected IDs and aliases to them remain local. The first external provider that claims the requested ID owns that lookup, and its result is not passed through local delegators. A failure from that provider is not a request to try the local binding.
 
 ## Invoking callables
 

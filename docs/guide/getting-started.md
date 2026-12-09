@@ -12,7 +12,7 @@ Composer installs the runtime dependencies automatically. See the [README](../..
 
 ## Create a container
 
-`Componenta\Config\ConfigFactory` invokes configuration providers and returns a composition containing runtime `Config` and separate `DependencyDefinitions`. Pass both to `Componenta\DI\ContainerFactory::create()`. The returned `ContainerValue` contains the same `Config` and the constructed `Container`. Its own `get()` supports an optional expected type; use its `container` property for DI-specific methods such as `make()` and `call()`.
+`Componenta\Config\ConfigFactory` invokes configuration providers and returns a composition containing runtime `Config` and separate `DependencyDefinitions`. Pass both to `Componenta\DI\ContainerFactory::create()`. The returned `ContainerValue` contains the same `Config` and the constructed `Container`. Its own `get()` supports an optional expected class or interface and throws `InvalidContainerValueException` from Componenta Config if the resolved value does not match. Use its `container` property for DI-specific methods such as `make()` and `call()`; see the [container factory reference](../api/container.md#containerfactory).
 
 This example extends the [README quick start](../../README.md#quick-start) with an explicit factory and application configuration. Save it as `configured-greeting.php` next to the application's `composer.json` and run `php configured-greeting.php`.
 
@@ -83,7 +83,7 @@ Welcome!
 
 The factory receives `ContainerValue $context` and the runtime argument array. `get()` shares the local result; `make()` resolves a separate object using the supplied arguments and does not replace the shared result. A factory may deliberately return an existing object.
 
-The example supplies an empty `Environment` on purpose. In an application, use `Environment::fromGlobals()` for a process environment snapshot, or `(new Componenta\Config\Loader\EnvLoader(__DIR__))->load()` for dotenv files and process values. Config 4 reads `.env` followed by `.env.local`; existing process values take precedence by default. Loading these files does not mutate PHP globals.
+The example supplies an empty `Environment` on purpose. In an application, use `Environment::fromGlobals()` for a snapshot of the runtime environment, or `(new \Componenta\Config\Loader\EnvLoader(__DIR__))->load()` for dotenv files in the script directory and runtime environment values. Config 4 reads `.env` followed by `.env.local`; existing process values take precedence by default. Loading these files does not mutate PHP globals.
 
 ## Provider composition
 
