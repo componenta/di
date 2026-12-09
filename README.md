@@ -6,15 +6,15 @@ A [PSR-11](https://www.php-fig.org/psr/psr-11/) dependency injection container w
 
 ## Installation
 
-Requires PHP `^8.5.13`, Componenta Config `^4.0`, Reflection `^3.1` and Validation `^3.1 || ^4.0`. Composer installs the required dependencies. Use DI 6.0.1 or a later compatible release for the corrected request validation behavior.
+Requires PHP `^8.5.13`. Composer installs Componenta Caster `^1.0`, Config `^4.0`, Reflection `^3.1`, Validation `^3.1 || ^4.0`, PSR Container 2 and PSR HTTP Message 2. Install DI 6.0.1 or a later compatible release for the corrected request validation behavior.
 
 ```bash
-composer require "componenta/di:^6.0"
+composer require "componenta/di:^6.0.1"
 ```
 
 ## Quick start
 
-Save as `greeting.php` next to your Composer project and run `php greeting.php`. The container resolves the service by type and supplies the explicit `name` argument.
+Save as `greeting.php` next to your project's `composer.json` and run `php greeting.php`. The example resolves a shared service, invokes a callable with an injected dependency and an explicit argument, and creates a separate object with a constructor override.
 
 ```php
 <?php
@@ -40,9 +40,11 @@ final readonly class Greeting
 $config = new Config([], new Environment([]));
 $container = (new ContainerFactory())->create($config, new DependencyDefinitions([]))->container;
 
+echo $container->get(Greeting::class)->message('Ada'), PHP_EOL;
+
 echo $container->call(
     static fn(Greeting $greeting, string $name): string => $greeting->message($name),
-    ['name' => 'Ada'],
+    ['name' => 'Grace'],
 ), PHP_EOL;
 
 echo $container->make(Greeting::class, ['prefix' => 'Welcome'])->message('Ada'), PHP_EOL;
@@ -52,25 +54,26 @@ Output:
 
 ```text
 Hello, Ada!
+Hello, Grace!
 Welcome, Ada!
 ```
 
-`ContainerFactory::create()` accepts runtime `Config` and separate `DependencyDefinitions`, returning a `ContainerValue` with the container and the supplied configuration. For applications with configuration providers, see [Getting started](docs/guide/getting-started.md).
+`ContainerFactory::create()` accepts runtime `Config` and separate `DependencyDefinitions`, returning a `ContainerValue` with the container and the supplied configuration. For applications with configuration providers, see [Getting started](docs/guide/getting-started.md#create-a-container).
 
-## Public API
+## API overview
 
 | API | Purpose |
 | --- | --- |
-| `get()`, `has()` | Resolve a shared local entry or check whether it is known. A known entry may still fail to resolve. |
-| `make()` | Construct an object with optional arguments, bypassing shared local values and delegators. A factory may deliberately return an existing object. |
+| `get()`, `has()` | Resolve a shared local result or delegate to its owning external container; check whether an entry is known, including through autowiring. `has()` does not guarantee successful resolution. |
+| `make()` | Construct an object with optional arguments through local definitions or autowiring, bypassing shared values, external lookup for that entry and delegators. A factory may deliberately return an existing object. |
 | `call()`, `resolve()` | Invoke a callable with dependency injection or resolve it without invocation. |
 | `makeLazy()`, `makeProxy()` | Create native lazy ghosts and virtual proxies. |
-| `set()`, `alias()`, `delegator()` | Update local bindings and result decorators. |
-| `addContainer()`, `notifyExternalEntriesChanged()` | Integrate external PSR-11 containers and report changes to their entries. |
+| `set()`, `alias()`, `delegator()` | Update local bindings and result decorators, invalidating affected shared entries. |
+| `addContainer()`, `notifyExternalEntriesChanged()` | Register external PSR-11 containers and notify DI after an already registered provider changes entries. |
 
 Register services, factories, class definitions, invokables, aliases and delegators through dependency definitions. Explicit bindings take precedence over autowiring. Explicit factories and declarative class definitions do not automatically execute the target object's DI attributes.
 
-Request mapping uses explicit PSR-7 parameter attributes and a supplied request; DTO validation requires a registered validation provider. The default lazy-object factory requires a class with at least one stored non-static instance property.
+HTTP request mapping uses DI's parameter attributes and an explicitly supplied PSR-7 server request. For DTO validation, register a validation provider; without one, mapping does not automatically validate the DTO's data. The default lazy-object factory requires a class with at least one stored non-static instance property.
 
 ## Documentation
 
@@ -79,4 +82,4 @@ Request mapping uses explicit PSR-7 parameter attributes and a supplied request;
 - [Lazy objects](docs/guide/lazy-objects.md) · [Extension points](docs/guide/extensions.md) · [Runtime behavior and exceptions](docs/guide/runtime.md)
 - [Migrating definitions from DI 5](docs/migrations/di6-definitions.md) · [Migrating callbacks and unions](docs/migrations/di6-callbacks.md)
 
-[Full documentation](docs/index.md) · [Public API reference](docs/api/index.md) · [MIT](LICENSE)
+[Full documentation](docs/index.md) · [Public API reference](docs/api/index.md) · [Composer compatibility constraints](composer.json) · [MIT](LICENSE)
