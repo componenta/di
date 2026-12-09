@@ -61,11 +61,14 @@ final class AttributeOrdering
         if ($edges === []) {
             // Custom reflectors may return attribute indexes out of sequence.
             $inDeclarationOrder = true;
-            for ($index = 1, $count = count($usages); $index < $count; ++$index) {
-                if ($usages[$index - 1]->declarationOrder > $usages[$index]->declarationOrder) {
+            $previousOrder = $usages[0]->declarationOrder;
+            foreach ($usages as $usage) {
+                $order = $usage->declarationOrder;
+                if ($order < $previousOrder) {
                     $inDeclarationOrder = false;
                     break;
                 }
+                $previousOrder = $order;
             }
             if ($inDeclarationOrder) {
                 return $usages;
