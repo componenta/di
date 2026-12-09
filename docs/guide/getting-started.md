@@ -2,21 +2,19 @@
 
 ## Requirements and installation
 
-DI 6 requires PHP 8.x starting at 8.5.13 and Componenta Config 4. With the default settings, Composer selects the latest compatible stable version.
+Install DI 6.0.1 or a later compatible 6.x release. It requires PHP `^8.5.13` and Componenta Config 4. The installation command below keeps Composer on the supported major version and excludes DI 6.0.0, which has a known request validation defect.
 
 ```bash
-composer require componenta/di
+composer require "componenta/di:^6.0.1"
 ```
 
-To try DI 6 from `main` before its first stable release, run `composer require componenta/di:6.0.x-dev`.
-
-The package dependencies are listed in the repository's [composer.json](../../composer.json). The PHP 8.5.13 minimum includes the engine fix for scope and visibility of native first-class callable expressions in trait attributes.
+Composer installs the runtime dependencies automatically. See the [README](../../README.md#installation) for the version constraints and conflicts, and [composer.json](../../composer.json) for the complete package requirements. The PHP 8.5.13 minimum includes the engine fix for scope and visibility of native first-class callable expressions in trait attributes.
 
 ## Create a container
 
-Configuration providers are assembled by `ConfigFactory`. The result includes application `Config` and a separate `DependencyDefinitions` object. Pass both to `ContainerFactory`.
+`Componenta\Config\ConfigFactory` invokes configuration providers and returns a composition containing runtime `Config` and separate `DependencyDefinitions`. Pass both to `Componenta\DI\ContainerFactory::create()`. The returned `ContainerValue` contains the same `Config` and the constructed `Container`. Its own `get()` supports an optional expected type; use its `container` property for DI-specific methods such as `make()` and `call()`.
 
-Save the example as `greeting.php` next to the application's `composer.json` and run `php greeting.php`.
+This example extends the [README quick start](../../README.md#quick-start) with an explicit factory and application configuration. Save it as `configured-greeting.php` next to the application's `composer.json` and run `php configured-greeting.php`.
 
 ```php
 <?php
@@ -27,6 +25,7 @@ use Componenta\Config\ConfigFactory;
 use Componenta\Config\ConfigProvider;
 use Componenta\Config\ContainerValue;
 use Componenta\Config\Environment;
+use Componenta\DI\Container;
 use Componenta\DI\ContainerFactory;
 
 require __DIR__ . '/vendor/autoload.php';
@@ -65,47 +64,52 @@ $context = (new ContainerFactory())->create(
     $composition->config,
     $composition->dependencies,
 );
+/** @var Container $container */
 $container = $context->container;
 
-$shared = $container->get(Greeting::class);
+$shared = $context->get(Greeting::class, Greeting::class);
 $fresh = $container->make(Greeting::class, ['prefix' => 'Welcome']);
-
-assert($shared->message === 'Hello!');
-assert($fresh->message === 'Welcome!');
-assert($context->config === $composition->config);
-assert($container->get(Environment::class) === $environment);
 
 echo $shared->message, PHP_EOL;
 echo $fresh->message, PHP_EOL;
 ```
 
-The script prints `Hello!` and `Welcome!` on separate lines. `get()` returns a shared result for a local entry. `make()` starts a separate object-creation attempt with optional parameters. The factory itself may still choose to return an existing object.
+Expected output:
+
+```text
+Hello!
+Welcome!
+```
+
+The factory receives `ContainerValue $context` and the runtime argument array. `get()` shares the local result; `make()` resolves a separate object using the supplied arguments and does not replace the shared result. A factory may deliberately return an existing object.
+
+The example supplies an empty `Environment` on purpose. In an application, use `Environment::fromGlobals()` for a process environment snapshot, or `(new Componenta\Config\Loader\EnvLoader(__DIR__))->load()` for dotenv files and process values. Config 4 reads `.env` followed by `.env.local`; existing process values take precedence by default. Loading these files does not mutate PHP globals.
 
 ## Provider composition
 
-`ConfigFactory` invokes providers in the order given, then passes the merged dependency sections to DI. Their merge rules are:
+`ConfigFactory` invokes providers in the given order; each returns a configuration array or an iterable of array contributions. It separates the reserved `dependencies` section from runtime configuration. The dependency-section merge rules are:
 
 - factory, alias, service and parameter-resolver registries: later values replace earlier values for the same key;
 - invokable classes: numeric entries are appended, keyed entries are replaced by key;
 - delegator pipelines, attribute definitions and attribute capability policies: appended in provider order;
-- resolver/attribute-definition replacement flags: the last explicitly supplied Boolean value wins.
+- resolver/attribute-definition replacement flags: the last explicitly supplied Boolean value wins; a provider returning `null` from a replacement-flag method leaves the previous setting unchanged.
 
 `ContainerFactory::create()` validates and normalizes the resulting `DependencyDefinitions` during assembly. It does not invoke the configuration providers again.
 
-`ConfigProvider` supplies these protected extension methods:
+Override the following protected methods of `Componenta\Config\ConfigProvider` as needed. `getConfig()` must not include the reserved `dependencies` root; use the other hooks for dependency sections.
 
 ```text
-getConfig()
-getFactories()
-getServices()
-getInvokables()
-getAliases()
-getDelegators()
-getParameterResolvers()
-shouldReplaceParameterResolvers()
-getAttributeDefinitions()
-shouldReplaceAttributeDefinitions()
-getAttributeCapabilities()
+getConfig(): array
+getFactories(): array
+getServices(): array
+getInvokables(): array
+getAliases(): array
+getDelegators(): array
+getParameterResolvers(): array
+shouldReplaceParameterResolvers(): ?bool
+getAttributeDefinitions(): array
+shouldReplaceAttributeDefinitions(): ?bool
+getAttributeCapabilities(): array
 ```
 
 For definition types and their behavior, see [Dependency definitions](definitions.md).

@@ -2,21 +2,19 @@
 
 ## Требования и установка
 
-Для DI 6 требуются PHP 8.x начиная с 8.5.13 и Componenta Config 4. При стандартных настройках Composer выбирает последнюю совместимую стабильную версию.
+Устанавливайте DI 6.0.1 или более позднюю совместимую версию ветки 6.x. Требуются PHP `^8.5.13` и Componenta Config 4. Команда ниже ограничивает выбор совместимой основной версией и исключает DI 6.0.0 с известным дефектом валидации HTTP-запросов.
 
 ```bash
-composer require componenta/di
+composer require "componenta/di:^6.0.1"
 ```
 
-Для проверки DI 6 из ветки `main` до первого стабильного релиза используйте `composer require componenta/di:6.0.x-dev`.
-
-Зависимости перечислены в файле [composer.json](../../../composer.json). Минимальный выпуск PHP 8.5.13 содержит исправление ошибок области видимости и доступности методов при использовании ссылок на функции в атрибутах примесей.
+Composer автоматически устанавливает зависимости приложения. Ограничения версий и несовместимости приведены в [README](../../../README.ru.md#установка), полный перечень требований пакета — в [composer.json](../../../composer.json). Минимальный выпуск PHP 8.5.13 содержит исправление ошибок области видимости и доступности методов при использовании ссылок на функции в атрибутах примесей.
 
 ## Создание контейнера
 
-`ConfigFactory` объединяет данные поставщиков конфигурации. Результат содержит настройки приложения в `Config` и отдельные определения зависимостей в `DependencyDefinitions`. Оба объекта передаются в `ContainerFactory`.
+`Componenta\Config\ConfigFactory` вызывает провайдеры конфигурации и возвращает композицию, содержащую конфигурацию приложения в `Config` и отдельные определения зависимостей в `DependencyDefinitions`. Оба объекта передаются в `Componenta\DI\ContainerFactory::create()`. Возвращаемый `ContainerValue` содержит тот же `Config` и созданный `Container`. Его метод `get()` принимает необязательный ожидаемый тип; для методов DI, таких как `make()` и `call()`, используйте свойство `container`.
 
-Сохраните пример как `greeting.php` рядом с `composer.json` приложения и запустите `php greeting.php`.
+Этот пример дополняет [быстрый старт из README](../../../README.ru.md#быстрый-старт) явной фабрикой и конфигурацией приложения. Сохраните его как `configured-greeting.php` рядом с `composer.json` приложения и запустите `php configured-greeting.php`.
 
 ```php
 <?php
@@ -27,6 +25,7 @@ use Componenta\Config\ConfigFactory;
 use Componenta\Config\ConfigProvider;
 use Componenta\Config\ContainerValue;
 use Componenta\Config\Environment;
+use Componenta\DI\Container;
 use Componenta\DI\ContainerFactory;
 
 require __DIR__ . '/vendor/autoload.php';
@@ -65,47 +64,52 @@ $context = (new ContainerFactory())->create(
     $composition->config,
     $composition->dependencies,
 );
+/** @var Container $container */
 $container = $context->container;
 
-$shared = $container->get(Greeting::class);
+$shared = $context->get(Greeting::class, Greeting::class);
 $fresh = $container->make(Greeting::class, ['prefix' => 'Добро пожаловать']);
-
-assert($shared->message === 'Привет!');
-assert($fresh->message === 'Добро пожаловать!');
-assert($context->config === $composition->config);
-assert($container->get(Environment::class) === $environment);
 
 echo $shared->message, PHP_EOL;
 echo $fresh->message, PHP_EOL;
 ```
 
-Скрипт выводит `Привет!` и `Добро пожаловать!` на отдельных строках. Метод `get()` возвращает общий результат для собственной записи контейнера. Метод `make()` начинает отдельную попытку создания объекта и позволяет передать дополнительные аргументы. Сама фабрика при этом вправе вернуть ранее созданный объект.
+Ожидаемый результат:
+
+```text
+Привет!
+Добро пожаловать!
+```
+
+Фабрика получает `ContainerValue $context` и массив аргументов вызова. Метод `get()` возвращает общий локальный результат; `make()` разрешает отдельный объект с переданными аргументами и не заменяет общий результат. Фабрика может намеренно вернуть существующий экземпляр.
+
+В примере намеренно передаётся пустой `Environment`. Для получения снимка окружения процесса используйте `Environment::fromGlobals()`, для загрузки dotenv-файлов и переменных процесса — `(new Componenta\Config\Loader\EnvLoader(__DIR__))->load()`. Config 4 читает `.env`, затем `.env.local`; по умолчанию существующие переменные процесса имеют приоритет. Загрузка файлов не изменяет глобальные переменные PHP.
 
 ## Объединение конфигурации
 
-`ConfigFactory` вызывает поставщиков в указанном порядке. При объединении определений действуют следующие правила:
+`ConfigFactory` вызывает провайдеры в указанном порядке; каждый возвращает массив конфигурации или итерируемую последовательность массивов. Зарезервированный раздел `dependencies` отделяется от конфигурации приложения. При объединении разделов зависимостей действуют следующие правила:
 
 - фабрики, псевдонимы, готовые службы и обработчики параметров объединяются по ключам; более поздняя запись заменяет предыдущую;
 - классы с созданием без внедрения: элементы с числовыми ключами добавляются, а с именованными ключами заменяются;
 - цепочки обработчиков результата, определения атрибутов и ограничения их сочетаний добавляются в порядке поставщиков;
-- для признаков полной замены обработчиков параметров и определений атрибутов действует последнее явно заданное логическое значение.
+- для признаков полной замены обработчиков параметров и определений атрибутов действует последнее явно заданное логическое значение; возврат `null` соответствующим методом провайдера сохраняет предыдущее значение.
 
 `ContainerFactory::create()` проверяет и нормализует объединённый `DependencyDefinitions` при сборке контейнера. Повторного вызова поставщиков конфигурации не происходит.
 
-Класс `ConfigProvider` предоставляет защищённые методы для настройки:
+При необходимости переопределяйте следующие защищённые методы `Componenta\Config\ConfigProvider`. Метод `getConfig()` не должен содержать зарезервированный корневой ключ `dependencies`; разделы зависимостей задаются остальными методами.
 
 ```text
-getConfig()
-getFactories()
-getServices()
-getInvokables()
-getAliases()
-getDelegators()
-getParameterResolvers()
-shouldReplaceParameterResolvers()
-getAttributeDefinitions()
-shouldReplaceAttributeDefinitions()
-getAttributeCapabilities()
+getConfig(): array
+getFactories(): array
+getServices(): array
+getInvokables(): array
+getAliases(): array
+getDelegators(): array
+getParameterResolvers(): array
+shouldReplaceParameterResolvers(): ?bool
+getAttributeDefinitions(): array
+shouldReplaceAttributeDefinitions(): ?bool
+getAttributeCapabilities(): array
 ```
 
 Способы объявления зависимостей описаны в разделе [«Определения зависимостей»](definitions.md).
