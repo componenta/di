@@ -23,6 +23,7 @@ declare(strict_types=1);
 use Componenta\Config\Config;
 use Componenta\Config\DependencyDefinitions;
 use Componenta\Config\Environment;
+use Componenta\DI\Container;
 use Componenta\DI\ContainerFactory;
 
 require __DIR__ . '/vendor/autoload.php';
@@ -38,6 +39,7 @@ final readonly class Greeting
 }
 
 $config = new Config([], new Environment([]));
+/** @var Container $container */
 $container = (new ContainerFactory())->create($config, new DependencyDefinitions([]))->container;
 
 echo $container->get(Greeting::class)->message('Ada'), PHP_EOL;
@@ -58,22 +60,24 @@ Hello, Grace!
 Welcome, Ada!
 ```
 
-`ContainerFactory::create()` accepts runtime `Config` and separate `DependencyDefinitions`, returning a `ContainerValue` with the container and the supplied configuration. For applications with configuration providers, see [Getting started](docs/guide/getting-started.md#create-a-container).
+`ContainerFactory::create()` accepts runtime `Config` and separate `DependencyDefinitions`, returning a `Componenta\Config\ContainerValue` containing the `Componenta\DI\Container` and the supplied configuration. For applications with configuration providers, see [Getting started](docs/guide/getting-started.md#create-a-container).
 
 ## API overview
 
+`get()` and `has()` implement PSR-11. The other methods are extensions provided by `Componenta\DI\Container`.
+
 | API | Purpose |
 | --- | --- |
-| `get()`, `has()` | Resolve a shared local result or delegate to its owning external container; check whether an entry is known, including through autowiring. `has()` does not guarantee successful resolution. |
-| `make()` | Construct an object with optional arguments through local definitions or autowiring, bypassing shared values, external lookup for that entry and delegators. A factory may deliberately return an existing object. |
+| `get()`, `has()` | Return a shared local result (cached by requested identifier) or delegate to an owning external container; check whether an entry is known. `has()` does not guarantee successful resolution. |
+| `make()` | Resolve an object with optional arguments through the local creation path, bypassing shared results, external lookup for that entry and delegators. A non-object result fails; a factory may deliberately reuse an object. |
 | `call()`, `resolve()` | Invoke a callable with dependency injection or resolve it without invocation. |
 | `makeLazy()`, `makeProxy()` | Create native lazy ghosts and virtual proxies. |
 | `set()`, `alias()`, `delegator()` | Update local bindings and result decorators, invalidating affected shared entries. |
 | `addContainer()`, `notifyExternalEntriesChanged()` | Register external PSR-11 containers and notify DI after an already registered provider changes entries. |
 
-Register services, factories, class definitions, invokables, aliases and delegators through dependency definitions. Explicit bindings take precedence over autowiring. Explicit factories and declarative class definitions do not automatically execute the target object's DI attributes.
+Register services, factories, class definitions, invokables, aliases and delegators through dependency definitions. Local explicit bindings take precedence over local autowiring. Registered external containers are consulted before local lookup for non-protected identifiers and manage their own sharing. Core protected identifiers cannot be replaced or shadowed. Explicit factories and declarative class definitions do not automatically execute the target object's DI attributes.
 
-HTTP request mapping uses DI's parameter attributes and an explicitly supplied PSR-7 server request. For DTO validation, register a validation provider; without one, mapping does not automatically validate the DTO's data. The default lazy-object factory requires a class with at least one stored non-static instance property.
+HTTP request mapping uses DI's parameter attributes and an explicitly supplied PSR-7 server request. For DTO validation, register a validation provider; without one, mapping does not automatically validate the DTO's data. The default lazy-object factory requires at least one stored non-static instance property; see the [lazy-object restrictions](docs/guide/lazy-objects.md) before selecting lazy initialization.
 
 ## Documentation
 
