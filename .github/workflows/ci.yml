@@ -3,13 +3,10 @@ name: CI
 on:
   push:
     branches:
-      - v5
       - main
       - 'refactor/di6-*'
-      - 'refactor/unified-reflection'
   pull_request:
     branches:
-      - v5
       - main
   workflow_dispatch:
 

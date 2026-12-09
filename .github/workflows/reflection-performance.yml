@@ -1,8 +1,6 @@
 name: Reflection migration performance
 
 on:
-  push:
-    branches: ['refactor/unified-reflection', 'refactor/unified-reflection-performance']
   workflow_dispatch:
 
 permissions:

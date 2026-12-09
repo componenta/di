@@ -2,7 +2,7 @@ name: Test quality
 
 on:
   push:
-    branches: [main, 'refactor/unified-reflection', 'refactor/unified-reflection-performance']
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
