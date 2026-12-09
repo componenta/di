@@ -126,7 +126,7 @@ jobs:
         with:
           php-version: '8.5'
           coverage: pcov
-          extensions: fileinfo, mbstring, pdo_sqlite
+          extensions: fileinfo, mbstring, pcntl, pdo_sqlite
           ini-values: memory_limit=2G
           tools: composer:v2
 

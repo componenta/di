@@ -309,6 +309,73 @@ test('a shared deferred object retries initialization after an incomplete extern
 ])
     ->with(['published before the probe' => true, 'published during the probe' => false]);
 
+test('interleaved incomplete lookups leave both lazy objects available for a fresh attempt', function (bool $alreadyIncomplete): void {
+    $lookup = static function () use ($alreadyIncomplete): mixed {
+        $container = (new ContainerBuilder())
+            ->addService('source', 'local')
+            ->addFactory('proxy.backing', static function (ContainerValue $value): Product {
+                $source = $value->container->get('source');
+                if (!is_string($source)) {
+                    throw new LogicException('Expected a source name.');
+                }
+                if ($source === 'local') {
+                    Fiber::suspend($source);
+                }
+                return new Product($source);
+            })
+            ->build();
+        $entry = deferredProduct($container, InjectedProxy::class);
+        $state = new class () {
+            public bool $armed = false;
+            public mixed $earlierLookup = null;
+            public ?string $provisional = null;
+            public ?ResolutionException $failure = null;
+        };
+        $container->addContainer(new OwnershipContainer(['source' => 'remote'], static function (string $id) use (
+            $container,
+            $entry,
+            $alreadyIncomplete,
+            $state,
+        ): bool {
+            if ($id !== 'source') {
+                return false;
+            }
+            if ($state->armed) {
+                $state->armed = false;
+                if ($alreadyIncomplete) {
+                    $state->earlierLookup = $container->get('source');
+                }
+                try {
+                    /** @throws ResolutionException A native lazy property access can run the initializer. */
+                    $state->provisional = $entry->value;
+                } catch (ResolutionException $failure) {
+                    $state->failure = $failure;
+                }
+            }
+            return true;
+        }));
+        $state->armed = true;
+        $source = $container->get('source');
+        expect($state->earlierLookup)->toBe($alreadyIncomplete ? 'local' : null)
+            ->and($state->provisional)->toBeNull()
+            ->and($state->failure?->serviceId)->toBe('proxy.backing')
+            ->and($entry->value)->toBe('remote');
+
+        return $source;
+    };
+
+    $first = new Fiber($lookup);
+    $second = new Fiber($lookup);
+    expect($first->start())->toBe('local')
+        ->and($second->start())->toBe('local');
+
+    $first->resume();
+    $second->resume();
+
+    expect($first->getReturn())->toBe('remote')
+        ->and($second->getReturn())->toBe('remote');
+})->with(['first partial lookup' => false, 'another partial lookup within the same Fiber' => true]);
+
 test('an ownership notification invalidates a confirmation from a nested registration', function (): void {
     $local = static fn(Product $entry): Product => new Product($entry->value . ':local');
     $remote = static fn(Product $entry): Product => new Product($entry->value . ':remote');

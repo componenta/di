@@ -11,6 +11,7 @@ use Pest\Plugins\Cache;
 use Pest\Support\Container;
 use Pest\TestSuite;
 use PHPUnit\TestRunner\TestResult\Facade as TestResultFacade;
+use SebastianBergmann\Invoker\Invoker;
 use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\Console\Output\ConsoleOutput;
 
@@ -82,6 +83,10 @@ if (getenv('PEST_MUTATION_TESTING') !== false) {
         }
     }
     unset($argument);
+    if ((new Invoker())->canInvokeWithTimeout() && !in_array('--enforce-time-limit', $arguments, true)) {
+        // Report a stalled scenario before Pest's deadline for the whole worker.
+        array_push($arguments, '--enforce-time-limit', '--default-time-limit=20', '--stop-on-risky');
+    }
     $_SERVER['argv'] = $arguments;
 
     // Pest's cache plugin appends --cache-result. Override it at that point
