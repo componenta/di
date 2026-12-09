@@ -51,8 +51,11 @@ final class AliasGraphBuilder
         if ($terminal === $alias) {
             // Follow the original edges only for the error path.
             $path = [$alias];
-            for ($current = $target; $current !== $alias; $current = $this->aliases[$current]) {
+            $current = $target;
+            while ($current !== $alias) {
                 $path[] = $current;
+                $current = $this->aliases[$current]
+                    ?? throw new LogicException('Cannot reconstruct the alias cycle from the recorded edges.');
             }
             throw CircularDependencyException::forAlias([...$path, $alias]);
         }
