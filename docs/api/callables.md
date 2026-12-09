@@ -29,7 +29,7 @@ $result = $container->call(
 $callable = $container->resolve('controller.handle');
 ```
 
-A resolved callable is not invoked until application code calls it. `call()` can resolve missing typed arguments and DI parameter attributes, including simple union types with exactly one available candidate.
+`resolve()` does not invoke the selected target, but resolution can perform container lookups, instantiate a receiver or execute its service factory. It is not a side-effect-free availability check. `call()` additionally resolves missing typed arguments and DI parameter attributes, including simple union types with exactly one available candidate.
 
 When the built-in resolver selects a qualified ancestor array for `Container::call()`, PHP emits its deprecation during preparation. Parameter resolution and invocation use the same selected declaration.
 
@@ -47,6 +47,6 @@ $prepared = new PreparedCallable($handler);
 $result = $container->call($prepared, ['id' => 5]); // 10; no DI pass
 ```
 
-For a `PreparedCallable`, expand variadic values before invoking it. Named arguments and PHP defaults otherwise follow native rules. An explicitly invoked target's own exception propagates unchanged once its body starts; errors in resolution and invalid callable specifications follow Componenta DI's exception contracts.
+For a `PreparedCallable`, expand variadic values before invoking it. Named arguments and PHP defaults otherwise follow native rules. Callable preparation preserves DI exceptions and normalizes other failures as `InvalidCallableException`. Once native invocation begins, PHP argument-binding errors and throwables raised by the target propagate unchanged; `CallableInvoker` does not attempt to distinguish a binding `TypeError` from a `TypeError` in the target body.
 
 See [Container API](container.md), [Exceptions](exceptions.md), and [Attribute reference](../guide/attribute-reference.md).

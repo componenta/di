@@ -12,7 +12,7 @@ Explicit definitions can be passed to `Container::set()` or configured through a
 | `InvokableDefinition` | `__construct(string $value)`; readable `$value` | Class created with a zero-argument constructor call. |
 | `ReferenceDefinition` | `__construct(string $value)`; readable `$value` | Reference to another container ID **inside configured arguments**. Not a standalone definition handled by built-in strategies. |
 
-Factory callables may declare a compatible prefix of `(ContainerValue $context, array $params)` and own the creation of their products. Invokables use no explicit constructor parameters and do not run DI attributes on their target.
+The factory runtime supplies `(ContainerValue $context, array $params)` as two positional arguments. User-defined callables may declare a compatible prefix; internal PHP callables must accept both arguments. Required parameters beyond those two are not injected. The factory owns construction of its product. Invokables use no explicit constructor arguments and do not run DI attributes on their target.
 
 Both factory descriptor entry points copy the receiver and method of a callable array before PHP validates it. The descriptor keeps the selected route and the identity of an object receiver. An invalid callable array raises `TypeError`.
 
@@ -46,7 +46,18 @@ $definition = ClassDefinition::create(Client::class)
 $container->set(Client::class, $definition);
 ```
 
-Missing arguments use PHP defaults; `autowire()` additionally resolves available class/interface types for missing arguments. Explicit arguments, including `null`, take precedence. Type-name keys in runtime input are **not** constructor arguments for this definition. Configured nested arrays resolve reference descriptors recursively, while runtime overrides are treated literally. Unknown configured names/positions and cyclic configured arrays are rejected.
+For fixed parameters of the constructor and reflected public methods, the lookup order is:
+
+1. Runtime argument by parameter name (constructor only).
+2. Runtime argument by parameter position (constructor only).
+3. Configured argument by parameter name.
+4. Configured argument by parameter position.
+5. Type-based resolution, if `autowire()` is enabled.
+6. PHP's ordinary default or required-argument behavior.
+
+Explicit `null` is a supplied argument. Unmatched configured keys fail for a non-variadic signature; unmatched runtime keys are not forwarded to a non-variadic constructor. Type-name keys do not provide type-based overrides. Configured nested arrays resolve reference descriptors recursively, while runtime values remain literal. An override avoids resolving the replaced configured value. Cyclic configured arrays are rejected.
+
+For variadic signatures, remaining configured and runtime arguments are combined by key (runtime wins on the same key). Numeric keys are processed in ascending order as positional trailing arguments, followed by named arguments. When positional trailing arguments require preceding omitted arguments, PHP defaults are supplied as needed; a missing required argument fails. Named trailing arguments can preserve omission of earlier optional parameters. Variadic elements are not individually autowired. Unlike the reflected parameter-injection pipeline, this definition uses native trailing arguments; it does not expand an array just because its key is the variadic parameter name.
 
 `ClassDefinition` calls an accessible constructor and configured methods directly; it **never executes DI attribute handlers** on the class, properties, constructor parameters, or configured methods. If construction fails, the unsuccessful result is not shared.
 

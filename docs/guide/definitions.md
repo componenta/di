@@ -20,7 +20,7 @@ A local `get()` result is shared under the requested identifier. Use `has()` to 
 
 ## Factories
 
-Factory functions receive a compatible prefix of `(ContainerValue $context, array $params)`; zero, one or two declared arguments are supported. The context provides the container and configuration. Additional arguments supplied to `make()` are in `$params`.
+The factory is invoked with two positional arguments: `(ContainerValue $context, array $params)`. A user-defined callable may declare only the compatible prefix it needs (including zero arguments). The context provides the container and configuration; `$params` contains arguments supplied to `make()`. Required additional parameters are not autowired. Internal PHP callables must accept both supplied arguments.
 
 ```php
 use Componenta\Config\ContainerValue;
@@ -57,7 +57,7 @@ $definition = ClassDefinition::create(Client::class)
 
 `constructor()`, `call()` and `autowire()` return new definitions, leaving the original unchanged. Repeated `call()` instructions are preserved.
 
-By default, only explicitly configured arguments, runtime constructor overrides and PHP defaults are used. `autowire()` enables resolution by class/interface type for *missing* arguments; explicit `null` still takes precedence. It does not enable parameter attributes or custom parameter resolvers. Neither the class, constructor parameters nor its properties/methods have their DI attributes executed by `ClassDefinition`.
+For each fixed constructor parameter, runtime arguments supplied by name take precedence over runtime positional arguments, then configured named and positional arguments. Explicit `null` counts as a supplied value. When enabled, `autowire()` tries to resolve a missing argument by type before leaving it to PHP's default or required-argument handling. Configured method calls use their own arguments, not `make()`'s constructor overrides. `autowire()` does not enable parameter attributes or custom parameter resolvers. `ClassDefinition` does not execute DI attributes on the class, constructor parameters, properties or methods. See the [ClassDefinition reference](../api/definitions.md#classdefinition) for fixed and variadic argument rules.
 
 `Definition::reference()` performs a container lookup when its configured argument is resolved; nested configured arrays are processed recursively. Runtime overrides remain literal. Unknown configured arguments in fixed constructor/method signatures are rejected. Cyclic configured arrays are rejected with `InvalidConfigurationException`.
 
