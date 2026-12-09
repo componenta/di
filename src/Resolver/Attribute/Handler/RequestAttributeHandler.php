@@ -30,7 +30,6 @@ use Componenta\DI\Resolver\Parameter\Request\ParameterNameAwareExtractorInterfac
 use Componenta\DI\Resolver\Parameter\Request\RequestDataExtractorInterface;
 use Componenta\DI\Resolver\Target\ParameterTarget;
 use Componenta\Validation\Context;
-use Componenta\Validation\ContextInterface;
 use Componenta\Validation\Provider\ValidationProviderInterface;
 use Componenta\Validation\ValidationEnforcer;
 use Psr\Http\Message\ServerRequestInterface;
@@ -256,10 +255,18 @@ final readonly class RequestAttributeHandler implements ParameterAttributeHandle
             return;
         }
 
-        $validator->validate(
-            $data,
-            new Context([ContextInterface::THROW_ON_FAILURE_ATTRIBUTE => true]),
-        );
+        self::enforceWithLegacyContext($validator->validate(...), $data);
+    }
+
+    /** @param array<string|int,mixed> $data */
+    private static function enforceWithLegacyContext(Closure $validate, array $data): void
+    {
+        if (!class_exists(Context::class)) {
+            throw new InvalidConfigurationException('Request validation requires a validation enforcer or context.');
+        }
+
+        // Validation 3 passes its context to a different validator signature.
+        $validate($data, Context::throwOnFailure());
     }
 
     /** @param array<string|int,mixed> $data */

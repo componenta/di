@@ -51,8 +51,6 @@ use Componenta\DI\Container;
 use Componenta\DI\ContainerFactory;
 use Componenta\DI\Definition\ClassDefinition;
 use Componenta\DI\Definition\Definition;
-use Componenta\Validation\ContextInterface;
-use Componenta\Validation\Error\ErrorMessageCollectorInterface;
 use Componenta\Validation\Provider\ValidationProviderInterface;
 use Componenta\Validation\ValidatorInterface;
 use LogicException;
@@ -415,7 +413,7 @@ final class DtoValidator implements ValidationProviderInterface, ValidatorInterf
         return $entryId === MappedDto::class ? $this : null;
     }
 
-    public function validate(iterable $data, ?ContextInterface $context = null): true|ErrorMessageCollectorInterface
+    public function validate(iterable $data, mixed $context = null): true
     {
         $values = is_array($data) ? $data : iterator_to_array($data);
         ++$this->calls;
