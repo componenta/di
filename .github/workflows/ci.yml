@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - 'refactor/di6-*'
+      - test-audit
   pull_request:
     branches:
       - main

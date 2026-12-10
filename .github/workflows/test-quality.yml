@@ -2,7 +2,7 @@ name: Test quality
 
 on:
   push:
-    branches: [main]
+    branches: [main, test-audit]
   pull_request:
     branches: [main]
   workflow_dispatch:
