@@ -102,6 +102,7 @@ test('shared callable metadata preserves factory and delegator instances in each
 
         expect($product)->toBe($shared[$owner])
             ->and($product->owner)->toBe($owner . ':' . $owner . '-decorator')
+            ->and($product->input)->toBe('shared')
             ->and($product->dependency)->toBe($dependencies[$owner])
             ->and($fresh->owner)->toBe($owner)
             ->and($fresh->input)->toBe($owner . '-runtime')
@@ -120,6 +121,7 @@ test('shared callable metadata preserves factory and delegator instances in each
         ->and($fresh->input)->toBe('after-mutation')
         ->and($fresh->dependency)->toBe($dependencies['first'])
         ->and($product->owner)->toBe($deferred ? 'first:replacement-decorator' : 'first:first-decorator')
+        ->and($product->input)->toBe('shared')
         ->and($product->dependency)->toBe($dependencies['first'])
         ->and($containers['second']->get('product'))->toBe($shared['second']);
 })->with(['bound instances' => false, 'deferred service methods' => true]);
