@@ -366,6 +366,9 @@ test('warmed union plans observe newly registered external ownership', function 
         }
         public function get(string $id): mixed
         {
+            if ($id !== Right::class) {
+                throw new LogicException('Unexpected provider lookup: ' . $id);
+            }
             return $this->value;
         }
     });
@@ -416,6 +419,9 @@ test('direct union autowiring normalizes a foreign container failure with parame
         }
         public function get(string $id): mixed
         {
+            if ($id !== Left::class) {
+                throw new LogicException('Unexpected provider lookup: ' . $id);
+            }
             ++$this->gets;
             throw $this->cause;
         }
