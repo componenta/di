@@ -34,3 +34,46 @@ jobs:
       - name: Verify targeted red-green controls
         if: runner.os == 'Linux'
         run: python3 tools/verify_contract_mutants.py
+
+  audit-branch-coverage:
+    name: Audit line and branch coverage (Xdebug)
+    if: github.ref == 'refs/heads/test-audit'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.5.13'
+          extensions: fileinfo, pdo_sqlite
+          coverage: xdebug
+          tools: composer:v2
+      - name: Install released dependencies
+        run: composer update --no-interaction --prefer-dist --no-progress
+      - name: Measure line and branch coverage
+        shell: bash
+        env:
+          XDEBUG_MODE: coverage
+        run: |
+          set -euo pipefail
+          report_directory="$RUNNER_TEMP/di-branch-coverage"
+          mkdir "$report_directory"
+          cp composer.lock "$report_directory/composer.lock"
+          php -v > "$report_directory/runtime.txt"
+          php -d memory_limit=4G -d opcache.enable_cli=0 vendor/bin/pest \
+            --coverage --min=80 --path-coverage \
+            --coverage-text="$report_directory/coverage.txt" --only-summary-for-coverage-text
+          # A successful line-only run must not masquerade as branch evidence.
+          grep -Eq '^[[:space:]]*Lines:.*\([0-9]+/[1-9][0-9]*\)[[:space:]]*$' "$report_directory/coverage.txt"
+          grep -Eq '^[[:space:]]*Branches:.*\([0-9]+/[1-9][0-9]*\)[[:space:]]*$' "$report_directory/coverage.txt"
+          cat "$report_directory/coverage.txt"
+      - name: Upload coverage evidence and resolved dependencies
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: di-audit-branch-coverage
+          path: ${{ runner.temp }}/di-branch-coverage/
+          if-no-files-found: error
+          retention-days: 7
