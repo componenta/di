@@ -102,22 +102,47 @@ test('prepared named class acceptance matches contextual native type inspection'
     $method = new \ReflectionMethod(WideTarget::class, 'read');
     $both = new class () implements WideTargetLeft, WideTargetRight {};
     $left = new class () implements WideTargetLeft {};
-    $values = [null, false, true, 1, 1.5, '', [], new \stdClass(), new WideTargetParent(), new WideTarget(), $both, $left];
+    $values = [
+        'null' => null,
+        'false' => false,
+        'true' => true,
+        'integer' => 1,
+        'float' => 1.5,
+        'string' => '',
+        'array' => [],
+        'unrelated' => new \stdClass(),
+        'parent' => new WideTargetParent(),
+        'self' => new WideTarget(),
+        'both' => $both,
+        'left' => $left,
+    ];
     $declarations = [
         ...$method->getParameters(),
         new ReflectionParameter(static fn(WideTargetLeft $value): object => $value, 0),
         new ReflectionParameter(static fn(?WideTargetLeft $value): ?object => $value, 0),
     ];
+    $accepted = [
+        ['self'], // self
+        ['null', 'parent', 'self'], // ?parent
+        ['both', 'left'], // union
+        ['both'], // intersection
+        ['integer'], // int
+        array_keys($values), // mixed
+        ['both', 'left'], // interface
+        ['null', 'both', 'left'], // nullable interface
+    ];
 
-    foreach ($declarations as $parameter) {
+    foreach ($declarations as $index => $parameter) {
         $target = new ParameterTarget($parameter);
         $native = $target->reflection;
-        foreach ($values as $value) {
-            expect($target->accepts($value))->toBe(\Componenta\DI\Resolver\TypeHints::matches(
-                $native->getType(),
-                $value,
-                $native->getDeclaringClass(),
-            ));
+        foreach ($values as $label => $value) {
+            $expected = in_array($label, $accepted[$index], true);
+            expect($target->accepts($value))->toBe($expected)
+                ->and(\Componenta\DI\Resolver\TypeHints::matches(
+                    $native->getType(),
+                    $value,
+                    $native->getDeclaringClass(),
+                ))->toBe($expected);
         }
     }
 });
