@@ -27,8 +27,11 @@ final class RecursiveArgumentsProduct
 
 test('class definitions reject recursive arrays in explicit arguments without exhausting the process', function (bool $method): void {
     $container = container();
-    $container->addContainer(new class () implements ContainerInterface {
+    $probe = new class () implements ContainerInterface {
         private int $visits = 0;
+
+        /** @var list<string> */
+        public array $lookups = [];
 
         public function has(string $id): bool
         {
@@ -37,12 +40,17 @@ test('class definitions reject recursive arrays in explicit arguments without ex
 
         public function get(string $id): mixed
         {
+            $this->lookups[] = $id;
+            if ($id !== 'recursion-probe') {
+                throw new LogicException('Unexpected recursive argument reference: ' . $id);
+            }
             if (++$this->visits > 3) {
                 throw new LogicException('Recursive argument traversal did not stop.');
             }
             return 'visited';
         }
-    });
+    };
+    $container->addContainer($probe);
     $payload = ['probe' => Definition::reference('recursion-probe')];
     $payload['self'] = &$payload;
     $definition = ClassDefinition::create(RecursiveArgumentsProduct::class);
@@ -53,6 +61,7 @@ test('class definitions reject recursive arrays in explicit arguments without ex
 
     expect(fn() => $container->get('recursive-arguments'))
         ->toThrow(InvalidConfigurationException::class, 'recursive array');
+    expect(array_diff($probe->lookups, ['recursion-probe']))->toBe([]);
 })->with(['constructor' => false, 'configured method' => true]);
 
 test('class definitions allow sibling references to the same non-recursive argument array', function (): void {
