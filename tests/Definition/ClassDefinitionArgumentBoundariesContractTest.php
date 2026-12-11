@@ -116,8 +116,10 @@ test('definition variadics retain numeric positions across configured and runtim
     $entry = $container->make('product', [1 => 'first', 3 => 'third']);
     Assert::assertInstanceOf(NativeOmissionDefinitionProduct::class, $entry);
 
-    expect($entry->observed[0][3])->toBe(['first', 'third', 'fourth', 'tag' => 'constructor'])
-        ->and($entry->observed[1][3])->toBe(['first', 'third', 'tag' => 'method']);
+    expect($entry->observed)->toBe([
+        [4, ['default', 'first', 'third', 'fourth'], 'default', ['first', 'third', 'fourth', 'tag' => 'constructor']],
+        [3, ['default', 'first', 'third'], 'default', ['first', 'third', 'tag' => 'method']],
+    ]);
 });
 
 test('named definition variadics preserve native omission of fixed constructor and method arguments', function (bool $runtime): void {
