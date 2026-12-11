@@ -21,7 +21,7 @@ composer bench-smoke
 
 The smoke command uses the committed configuration, checks the actual PHPBench XML report against the declared subjects and parameter counts, and verifies revolutions, warmup and the single successful iteration for every variant. It rejects accidental global overrides and silent discovery omissions. The temporary report is deleted after verification.
 
-CI runs this smoke check on pushes and pull requests covered by the workflow. To run the historical comparison with v4.0.10 on GitHub Actions, dispatch `CI` manually. The comparison starts after the Linux, Windows, coverage and mutation checks pass. [CI workflow](../.github/workflows/ci.yml)
+CI runs this smoke check. [CI workflow](../.github/workflows/ci.yml)
 
 To compare revisions, use separate checkouts with the same PHP build, extensions, Composer dependency versions, CPU/power settings and PHP configuration. Record OPcache/JIT and Xdebug settings. For example, export a baseline to an absolute path outside both checkouts with `vendor/bin/phpbench run --config=phpbench.json.dist --dump-file=/tmp/di-baseline.xml --report=aggregate`. In the candidate checkout compare using `vendor/bin/phpbench run --config=phpbench.json.dist --file=/tmp/di-baseline.xml --report=aggregate`. Use the same suite, fixture data, operation counts, and PHP configuration for both runs. Keep local results out of version control.
 
@@ -53,8 +53,4 @@ To compare revisions, use separate checkouts with the same PHP build, extensions
 
 ## Targeted diagnostic scripts
 
-The existing independent scripts in this directory are retained for their focused internal, scaling and historical cross-version experiments. They are not discovered by the main PHPBench suite. Most require `COMPONENTA_DI_BENCH_AUTOLOAD` and `COMPONENTA_DI_BENCH_SOURCE` to select the dependency installation and DI source. In particular, the legacy RuntimeBench and GeneratedVsReflectionBench are useful only when comparing compatible historical workloads. Use the PHPBench suite for current DI 6 performance reporting.
-
-## Reflection migration comparison
-
-The `Reflection migration performance` workflow compares the actual pre-migration DI commit `e4f19ab` using Reflection 3.0.0 against the integration candidate using the pinned Reflection 3.1 source. It rejects differences in all other locked dependencies and executes the same selected runtime cases on the same PHP 8.5.13 runner, in three rotated groups of independent processes (pre-migration DI, previous migration commit `1997d53`, and the current candidate). It reports the median of each process's existing seven-round median and the range of the three process medians for each revision. It does not measure full HTTP request latency, or treat small differences within the observed spread as proven regressions.
+The standalone scripts cover alias graphs, attribute availability, build phases, delegator invalidation and parameter plans. Set `COMPONENTA_DI_BENCH_AUTOLOAD` to this checkout's Composer autoloader and `COMPONENTA_DI_BENCH_SOURCE` to its `src` directory.
