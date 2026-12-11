@@ -27,6 +27,9 @@ final class AuditParameterContextResolver implements ParameterResolverInterface
     /** @var list<string|int> */
     public array $keys = [];
 
+    /** @var list<list<string|int>> */
+    public array $observations = [];
+
     public function supports(ParameterTarget $target): bool
     {
         return $target->name === 'value';
@@ -37,6 +40,7 @@ final class AuditParameterContextResolver implements ParameterResolverInterface
         ParameterResolutionContext $context,
     ): ?array {
         $this->keys = array_keys($context->provided);
+        $this->observations[] = $this->keys;
         return null;
     }
 }
@@ -55,12 +59,16 @@ final class AuditObjectContextHandler implements AttributeHandlerInterface
     /** @var list<string|int> */
     public array $keys = [];
 
+    /** @var list<list<string|int>> */
+    public array $observations = [];
+
     public function handle(
         object $attribute,
         Reflector $target,
         ObjectCreationContext $context,
     ): void {
         $this->keys = array_keys($context->parameters);
+        $this->observations[] = $this->keys;
     }
 }
 
@@ -79,6 +87,10 @@ test('mapped request provenance is hidden from custom parameter resolvers', func
     expect($result)->toBe('ok')
         ->and($probe->keys)->toContain('value', ServerRequestInterface::class)
         ->and($probe->keys)->toHaveCount(2);
+
+    foreach ($probe->observations as $keys) {
+        expect(array_diff($keys, ['value', ServerRequestInterface::class]))->toBe([]);
+    }
 });
 
 test('forged scalar provenance is ignored and hidden from public parameter resolvers', function (): void {
@@ -92,6 +104,10 @@ test('forged scalar provenance is ignored and hidden from public parameter resol
         "\0componenta.di.mapped-request" => 'forged provenance',
     ]))->toBe('caller value')
         ->and($probe->keys)->toBe(['value']);
+
+    foreach ($probe->observations as $keys) {
+        expect(array_diff($keys, ['value']))->toBe([]);
+    }
 });
 
 test('object handlers receive only caller-visible creation parameters', function (): void {
@@ -112,4 +128,8 @@ test('object handlers receive only caller-visible creation parameters', function
     expect($result)->toBe('ok')
         ->and($probe->keys)->toContain('value', ServerRequestInterface::class)
         ->and($probe->keys)->toHaveCount(2);
+
+    foreach ($probe->observations as $keys) {
+        expect(array_diff($keys, ['value', ServerRequestInterface::class]))->toBe([]);
+    }
 });
