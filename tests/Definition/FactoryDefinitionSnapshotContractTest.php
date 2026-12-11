@@ -191,7 +191,12 @@ test('callable definition admission snapshots routing references while retaining
         expect($resolved)->toBe($shared);
     }
     $original->label = 'updated business state';
-    expect($container->make('product'))->toEqual(new Product($original, 'create', 'updated business state'));
+    $updated = $container->make('product');
+    if (!$updated instanceof Product) {
+        throw new LogicException('Expected a factory product retaining its callable owner.');
+    }
+    expect($updated)->toEqual(new Product($original, 'create', 'updated business state'))
+        ->and($updated->owner)->toBe($original);
 })->with(['bootstrap' => false, 'runtime' => true])
     ->with(['cold' => false, 'warm' => true]);
 
@@ -241,8 +246,13 @@ test('deferred factory admission snapshots its service id and method before cold
     $resolved = $container->get('product');
     $fresh = $container->make('product');
 
+    if (!$resolved instanceof Product || !$fresh instanceof Product) {
+        throw new LogicException('Expected factory products retaining their selected owner.');
+    }
     expect($resolved)->toEqual(new Product($original, 'create', 'original'))
-        ->and($fresh)->toEqual(new Product($original, 'create', 'original'));
+        ->and($fresh)->toEqual(new Product($original, 'create', 'original'))
+        ->and($resolved->owner)->toBe($original)
+        ->and($fresh->owner)->toBe($original);
     if ($warm) {
         expect($resolved)->toBe($shared);
     }
