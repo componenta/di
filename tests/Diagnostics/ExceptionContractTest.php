@@ -58,20 +58,24 @@ final readonly class ExceptionResolutionTarget
 
 final class ThrowingConstructorTarget
 {
+    public static ?ForeignDiFailure $failure = null;
+
     public function __construct()
     {
-        throw new ForeignDiFailure('constructor failure');
+        throw self::$failure = new ForeignDiFailure('constructor failure');
     }
 }
 
 #[Lazy]
 class LazyThrowingConstructorTarget
 {
+    public static ?ForeignDiFailure $failure = null;
+
     public string $value;
 
     public function __construct()
     {
-        throw new ForeignDiFailure('lazy constructor failure');
+        throw self::$failure = new ForeignDiFailure('lazy constructor failure');
     }
 }
 
@@ -133,23 +137,19 @@ final readonly class ThrowingValidationProvider implements ValidationProviderInt
 final readonly class ForeignExternalContainer implements ContainerInterface
 {
     public function __construct(
-        private bool $throwFromHas = false,
-        private bool $notFound = false,
+        private Throwable $getFailure,
+        private ?ForeignDiFailure $hasFailure = null,
     ) {}
 
     public function get(string $id): mixed
     {
-        if ($this->notFound) {
-            throw new ForeignNotFoundFailure('foreign not found');
-        }
-
-        throw new ForeignDiFailure('foreign container failure');
+        throw $this->getFailure;
     }
 
     public function has(string $id): bool
     {
-        if ($this->throwFromHas) {
-            throw new ForeignDiFailure('foreign has failure');
+        if ($this->hasFailure !== null) {
+            throw $this->hasFailure;
         }
 
         return true;
@@ -242,23 +242,35 @@ test('constructor failures have the same Componenta contract for get and make', 
         fn() => $container->get(ThrowingConstructorTarget::class),
         fn() => $container->make(ThrowingConstructorTarget::class),
     ] as $operation) {
-        $error = exceptionFrom($operation);
-        expect($error)->toBeInstanceOf(ResolutionException::class)
-            ->and($error)->toBeInstanceOf(ExceptionInterface::class)
-            ->and($error->getPrevious())->toBeInstanceOf(ForeignDiFailure::class);
+        ThrowingConstructorTarget::$failure = null;
+        try {
+            $error = exceptionFrom($operation);
+            expect($error)->toBeInstanceOf(ResolutionException::class)
+                ->and($error)->toBeInstanceOf(ExceptionInterface::class)
+                ->and($error->getPrevious())->toBeInstanceOf(ForeignDiFailure::class)
+                ->and($error->getPrevious())->toBe(ThrowingConstructorTarget::$failure);
+        } finally {
+            ThrowingConstructorTarget::$failure = null;
+        }
     }
 });
 
 test('built in lazy initialization keeps the strict exception boundary after get returns', function (): void {
     $container = (new ContainerBuilder())->build();
-    $entry = $container->get(LazyThrowingConstructorTarget::class);
-    Assert::assertInstanceOf(LazyThrowingConstructorTarget::class, $entry);
+    LazyThrowingConstructorTarget::$failure = null;
+    try {
+        $entry = $container->get(LazyThrowingConstructorTarget::class);
+        Assert::assertInstanceOf(LazyThrowingConstructorTarget::class, $entry);
 
-    $error = exceptionFrom(static fn() => $entry->value);
+        $error = exceptionFrom(static fn() => $entry->value);
 
-    expect($error)->toBeInstanceOf(ResolutionException::class)
-        ->and($error)->toBeInstanceOf(ExceptionInterface::class)
-        ->and($error->getPrevious())->toBeInstanceOf(ForeignDiFailure::class);
+        expect($error)->toBeInstanceOf(ResolutionException::class)
+            ->and($error)->toBeInstanceOf(ExceptionInterface::class)
+            ->and($error->getPrevious())->toBeInstanceOf(ForeignDiFailure::class)
+            ->and($error->getPrevious())->toBe(LazyThrowingConstructorTarget::$failure);
+    } finally {
+        LazyThrowingConstructorTarget::$failure = null;
+    }
 });
 
 test('constructor failures keep their cause and recover without a completed failed instance', function (
@@ -336,17 +348,20 @@ test('foreign delegator failures become DelegatorException with their cause pres
 
 test('foreign external container failures are normalized to Componenta exceptions', function (): void {
     $container = (new ContainerBuilder())->build();
-    $container->addContainer(new ForeignExternalContainer());
+    $cause = new ForeignDiFailure('foreign container failure');
+    $container->addContainer(new ForeignExternalContainer($cause));
 
     $error = exceptionFrom(fn() => $container->get('foreign'));
 
     expect($error)->toBeInstanceOf(ResolutionException::class)
-        ->and($error->getPrevious())->toBeInstanceOf(ForeignDiFailure::class);
+        ->and($error->getPrevious())->toBeInstanceOf(ForeignDiFailure::class)
+        ->and($error->getPrevious())->toBe($cause);
 });
 
 test('a selected external owner reports a retrieval failure if its get throws not found', function (): void {
     $container = (new ContainerBuilder())->build();
-    $container->addContainer(new ForeignExternalContainer(notFound: true));
+    $cause = new ForeignNotFoundFailure('foreign not found');
+    $container->addContainer(new ForeignExternalContainer($cause));
 
     expect($container->has('foreign-missing'))->toBeTrue();
     $error = exceptionFrom(fn() => $container->get('foreign-missing'));
@@ -355,18 +370,24 @@ test('a selected external owner reports a retrieval failure if its get throws no
     }
 
     expect($error->serviceId)->toBe('foreign-missing')
-        ->and($error->getPrevious())->toBeInstanceOf(ForeignNotFoundFailure::class);
+        ->and($error->getPrevious())->toBeInstanceOf(ForeignNotFoundFailure::class)
+        ->and($error->getPrevious())->toBe($cause);
 });
 
 test('has and get preserve failures while checking external ownership', function (): void {
     $container = (new ContainerBuilder())->build();
-    $container->addContainer(new ForeignExternalContainer(throwFromHas: true));
+    $cause = new ForeignDiFailure('foreign has failure');
+    $container->addContainer(new ForeignExternalContainer(
+        new ForeignDiFailure('foreign container failure'),
+        $cause,
+    ));
 
     foreach ([$container->has(...), $container->get(...)] as $lookup) {
         $error = exceptionFrom(fn() => $lookup('unstable'));
         expect($error)->toBeInstanceOf(ResolutionException::class)
             ->and($error->getPrevious())->toBeInstanceOf(ForeignDiFailure::class)
-            ->and($error->getPrevious()?->getMessage())->toBe('foreign has failure');
+            ->and($error->getPrevious()?->getMessage())->toBe('foreign has failure')
+            ->and($error->getPrevious())->toBe($cause);
     }
 });
 
