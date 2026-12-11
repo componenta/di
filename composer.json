@@ -28,6 +28,7 @@
         "php": "^8.5.13",
         "componenta/caster": "^1.0",
         "componenta/config": "^4.0",
+        "componenta/default-value": "^1.0",
         "componenta/reflection": "^3.1",
         "componenta/validation": "^3.1 || ^4.0",
         "psr/container": "^2.0",
