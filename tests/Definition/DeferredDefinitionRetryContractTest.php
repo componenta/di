@@ -184,14 +184,17 @@ test('ClassDefinition resolves fresh references without executing deferred strat
     $entry = $container->make($class);
     Assert::assertInstanceOf($class, $entry);
 
-    expect($observer->before)->toBe([])
+    $reflection = new \ReflectionClass($class);
+    expect($reflection->isUninitializedLazyObject($entry))->toBeFalse()
+        ->and($observer->before)->toBe([])
         ->and($observer->after)->toBe([])
         ->and($external->calls)->toBe(1)
         ->and($entry->dependency->generation)->toBe(1);
 
     $fresh = $container->make($class);
     Assert::assertInstanceOf($class, $fresh);
-    expect($fresh->dependency->generation)->toBe(2)
+    expect($reflection->isUninitializedLazyObject($fresh))->toBeFalse()
+        ->and($fresh->dependency->generation)->toBe(2)
         ->and($entry->dependency->generation)->toBe(1)
         ->and($external->calls)->toBe(2)
         ->and($observer->before)->toBe([])
