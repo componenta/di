@@ -183,6 +183,12 @@ test('a selected factory service retains its routing and object identity while l
     expect($first->route)->toBe('updated business state:first')
         ->and($first->receiver)->toBe($original)
         ->and($owner)->toBe($replacement)
-        ->and($method)->toBe('alternate')
-        ->and($resolver->resolveDefinition('product', $prepared))->toEqual(new Product('replacement:alternate', $replacement));
+        ->and($method)->toBe('alternate');
+
+    $second = $resolver->resolveDefinition('product', $prepared);
+    if (!$second instanceof Product) {
+        throw new LogicException('Expected the replacement factory product.');
+    }
+    expect($second)->toEqual(new Product('replacement:alternate', $replacement))
+        ->and($second->receiver)->toBe($replacement);
 });
