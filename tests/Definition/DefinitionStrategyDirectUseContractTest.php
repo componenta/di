@@ -57,12 +57,19 @@ test('direct factory strategy callers retain independent validated descriptors f
 
 test('direct factory strategies reject an invalid container context before invoking the factory', function (): void {
     $container = new class () implements ContainerInterface {
+        /** @var list<string> */
+        public array $lookups = [];
+
         public function has(string $id): bool
         {
             return $id === ContainerValue::class;
         }
         public function get(string $id): mixed
         {
+            $this->lookups[] = $id;
+            if ($id !== ContainerValue::class) {
+                throw new \LogicException('Unexpected factory context lookup: ' . $id);
+            }
             return new \stdClass();
         }
     };
@@ -77,7 +84,8 @@ test('direct factory strategies reject an invalid container context before invok
 
     expect(fn() => $strategy->resolveDefinition('entry', $prepared))
         ->toThrow(InvalidConfigurationException::class, 'ContainerValue bootstrap service is unavailable.')
-        ->and($calls)->toBe(0);
+        ->and($calls)->toBe(0)
+        ->and(array_values(array_unique($container->lookups)))->toBe([ContainerValue::class]);
 });
 
 test('factory strategies do not retain a descriptor or its captured payload after its caller releases it', function (): void {
