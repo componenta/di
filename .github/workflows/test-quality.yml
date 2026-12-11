@@ -56,7 +56,8 @@ jobs:
     name: Audit line and branch coverage (Xdebug)
     if: github.ref == 'refs/heads/test-audit'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Reserve time for artifact upload after the bounded measurement step.
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -70,6 +71,7 @@ jobs:
       - name: Install released dependencies
         run: composer update --no-interaction --prefer-dist --no-progress
       - name: Measure line and branch coverage
+        timeout-minutes: 45
         shell: bash
         env:
           XDEBUG_MODE: coverage
@@ -81,7 +83,8 @@ jobs:
           php -v > "$report_directory/runtime.txt"
           php -d memory_limit=4G -d opcache.enable_cli=0 vendor/bin/pest \
             --coverage --min=80 --path-coverage \
-            --coverage-text="$report_directory/coverage.txt" --only-summary-for-coverage-text
+            --coverage-text="$report_directory/coverage.txt" --only-summary-for-coverage-text \
+            --debug 2>&1 | tee "$report_directory/progress.log"
           # A successful line-only run must not masquerade as branch evidence.
           grep -Eq '^[[:space:]]*Lines:.*\([0-9]+/[1-9][0-9]*\)[[:space:]]*$' "$report_directory/coverage.txt"
           grep -Eq '^[[:space:]]*Branches:.*\([0-9]+/[1-9][0-9]*\)[[:space:]]*$' "$report_directory/coverage.txt"
