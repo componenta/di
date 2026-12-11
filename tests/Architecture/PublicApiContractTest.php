@@ -92,9 +92,24 @@ test('DI config keys retain the dependency schema published by Componenta Config
         throw new \LogicException('Expected DI ConfigKey to extend Componenta Config ConfigKey.');
     }
 
+    $keys = ConfigKey::dependencyKeys();
     expect($parent->getName())->toBe(\Componenta\Config\ConfigKey::class)
-        ->and(ConfigKey::dependencyKeys())
-        ->toBe(\Componenta\Config\ConfigKey::dependencyKeys());
+        ->and($keys)->toBe(\Componenta\Config\ConfigKey::dependencyKeys());
+
+    // The documented schema is a set of keys, not a required iteration order.
+    sort($keys, SORT_STRING);
+    expect($keys)->toBe([
+        'aliases',
+        'attribute_capabilities',
+        'attribute_definitions',
+        'attribute_definitions_replace',
+        'delegators',
+        'factories',
+        'invokables',
+        'parameter_resolvers',
+        'parameter_resolvers_replace',
+        'services',
+    ]);
 });
 
 test('attribute constructors keep their named-argument contract', function (
