@@ -39,7 +39,10 @@ final class PlanAuditTarget
 
 function planAuditFunction(#[PlanAuditMarker] string $value): void {}
 
-/** @return list<string|int|null> */
+/**
+ * @param ReflectionClass<covariant object>|ReflectionMethod|ReflectionProperty|ReflectionParameter $target
+ * @return list<string|int|null>
+ */
 function planAuditTargetIdentity(ReflectionClass|ReflectionMethod|ReflectionProperty|ReflectionParameter $target): array
 {
     return match (true) {
