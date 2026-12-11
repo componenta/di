@@ -34,6 +34,23 @@ jobs:
       - name: Verify targeted red-green controls
         if: runner.os == 'Linux'
         run: python3 tools/verify_contract_mutants.py
+      - name: Observe native qualification oracle (audit diagnostic)
+        if: runner.os == 'Linux' && github.ref == 'refs/heads/test-audit'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for mode in native di; do
+            for route in positional named; do
+              for attempt in 1 2 3 4 5; do
+                if timeout 30s php -d display_errors=0 -d log_errors=0 tools/audit_native_qualification.php "$mode" "$route"; then
+                  :
+                else
+                  status=$?
+                  printf 'Native oracle diagnostic: mode=%s route=%s attempt=%s exit=%s\n' "$mode" "$route" "$attempt" "$status"
+                fi
+              done
+            done
+          done
 
   audit-branch-coverage:
     name: Audit line and branch coverage (Xdebug)
