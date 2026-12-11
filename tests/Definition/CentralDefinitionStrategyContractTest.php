@@ -224,9 +224,9 @@ test('an in-flight definition retains its snapshot until suspended resolution co
     $reference = WeakReference::create($old);
     $resolver->setDefinition('entry', new ValueDefinition($old));
     unset($old);
-    $strategy->onResolve = static function (ValidatedValue $definition): string {
+    $strategy->onResolve = static function (ValidatedValue $definition) use ($reference): string {
         Fiber::suspend('resolving');
-        return is_object($definition->value) ? 'old' : 'unexpected';
+        return is_object($definition->value) && $definition->value === $reference->get() ? 'old' : 'unexpected';
     };
     $fiber = new Fiber(static fn(): mixed => $resolver->resolve('entry'));
 
