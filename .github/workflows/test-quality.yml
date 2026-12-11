@@ -57,7 +57,7 @@ jobs:
     if: github.ref == 'refs/heads/test-audit'
     runs-on: ubuntu-latest
     # Reserve time for artifact upload after the bounded measurement step.
-    timeout-minutes: 55
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -70,6 +70,40 @@ jobs:
           tools: composer:v2
       - name: Install released dependencies
         run: composer update --no-interaction --prefer-dist --no-progress
+      - name: Observe qualification routes with Xdebug
+        timeout-minutes: 10
+        shell: bash
+        env:
+          XDEBUG_MODE: coverage
+        run: |
+          set -euo pipefail
+          report_directory="$RUNNER_TEMP/di-branch-coverage"
+          mkdir -p "$report_directory"
+          php --ri xdebug > "$report_directory/xdebug.txt"
+          ulimit -c 0
+          for profile in driver-only path-active; do
+            for mode in native di; do
+              for route in positional named; do
+                for attempt in 1 2; do
+                  label="$profile-$mode-$route-$attempt"
+                  if timeout --kill-after=5s 30s php -d memory_limit=4G -d opcache.enable_cli=0 -r '
+                    if ($argv[1] === "path-active") {
+                        xdebug_set_filter(XDEBUG_FILTER_CODE_COVERAGE, XDEBUG_PATH_INCLUDE, [getcwd() . "/src/"]);
+                        xdebug_start_code_coverage(XDEBUG_CC_UNUSED | XDEBUG_CC_DEAD_CODE | XDEBUG_CC_BRANCH_CHECK);
+                    }
+                    array_shift($argv);
+                    array_shift($argv);
+                    require $argv[0];
+                  ' -- "$profile" tools/audit_native_qualification.php "$mode" "$route" > "$report_directory/$label.log" 2>&1; then
+                    status=0
+                  else
+                    status=$?
+                  fi
+                  printf '%s exit=%s\n' "$label" "$status" | tee -a "$report_directory/qualification-status.txt"
+                done
+              done
+            done
+          done
       - name: Measure line and branch coverage
         timeout-minutes: 45
         shell: bash
@@ -78,7 +112,7 @@ jobs:
         run: |
           set -euo pipefail
           report_directory="$RUNNER_TEMP/di-branch-coverage"
-          mkdir "$report_directory"
+          mkdir -p "$report_directory"
           cp composer.lock "$report_directory/composer.lock"
           php -v > "$report_directory/runtime.txt"
           php -d memory_limit=4G -d opcache.enable_cli=0 vendor/bin/pest \
