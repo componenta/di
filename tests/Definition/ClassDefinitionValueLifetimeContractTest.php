@@ -50,6 +50,8 @@ test('fresh class definitions reevaluate references and object defaults without 
             ->autowire())
         ->build();
     $previous = null;
+    /** @var list<object> $defaults */
+    $defaults = [];
 
     foreach (['first', 'second', 'override'] as $input) {
         if ($input === 'second') {
@@ -72,7 +74,11 @@ test('fresh class definitions reevaluate references and object defaults without 
             ->and($product->methodTail)->toBe($positionalTail ? ['method-tail'] : [])
             ->and($product->default)->toBeInstanceOf(stdClass::class)
             ->and($product->methodDefault)->toBeInstanceOf(stdClass::class)
-            ->and($product->default)->not->toBe($product->methodDefault);
+            ->and($product->default)->not->toBe($product->methodDefault)
+            ->and(in_array($product->default, $defaults, true))->toBeFalse()
+            ->and(in_array($product->methodDefault, $defaults, true))->toBeFalse();
+        $defaults[] = $product->default;
+        $defaults[] = $product->methodDefault;
         if ($previous !== null) {
             expect($product->default)->not->toBe($previous->default)
                 ->and($product->methodDefault)->not->toBe($previous->methodDefault);
@@ -80,7 +86,7 @@ test('fresh class definitions reevaluate references and object defaults without 
         $previous = $product;
     }
 
-    unset($previous, $product, $params, $override);
+    unset($previous, $product, $params, $override, $defaults);
     gc_collect_cycles();
 
     expect($runtimeReference->get())->toBeNull()
