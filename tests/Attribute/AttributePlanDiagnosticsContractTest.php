@@ -39,6 +39,23 @@ final class PlanAuditTarget
 
 function planAuditFunction(#[PlanAuditMarker] string $value): void {}
 
+/** @return list<string|int|null> */
+function planAuditTargetIdentity(ReflectionClass|ReflectionMethod|ReflectionProperty|ReflectionParameter $target): array
+{
+    return match (true) {
+        $target instanceof ReflectionClass => ['class', $target->getName()],
+        $target instanceof ReflectionMethod => ['method', $target->getDeclaringClass()->getName(), $target->getName()],
+        $target instanceof ReflectionProperty => ['property', $target->getDeclaringClass()->getName(), $target->getName()],
+        $target instanceof ReflectionParameter => [
+            'parameter',
+            $target->getDeclaringClass()?->getName(),
+            $target->getDeclaringFunction()->getName(),
+            $target->getName(),
+            $target->getPosition(),
+        ],
+    };
+}
+
 test('stable targets expose matching attribute metadata on repeat builds', function (
     ReflectionClass|ReflectionMethod|ReflectionProperty|ReflectionParameter $target,
 ): void {
@@ -47,12 +64,16 @@ test('stable targets expose matching attribute metadata on repeat builds', funct
     $registry->register($definition);
     $builder = new AttributePlanBuilder($registry);
 
+    $expectedTarget = planAuditTargetIdentity($target);
     foreach ([1, 2] as $_attempt) {
-        $usages = $builder->build($target)->attributes(PlanAuditMarker::class);
+        $plan = $builder->build($target);
+        $usages = $plan->attributes(PlanAuditMarker::class);
 
         expect($usages)->toHaveCount(1)
             ->and($usages[0]->attributeClass)->toBe(PlanAuditMarker::class)
-            ->and($usages[0]->definition)->toBe($definition);
+            ->and($usages[0]->definition)->toBe($definition)
+            ->and(planAuditTargetIdentity($plan->target))->toBe($expectedTarget)
+            ->and(planAuditTargetIdentity($usages[0]->target))->toBe($expectedTarget);
     }
 })->with([
     'class' => [new ReflectionClass(PlanAuditTarget::class)],
