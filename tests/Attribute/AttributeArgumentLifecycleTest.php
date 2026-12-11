@@ -125,8 +125,8 @@ final class ReadArgumentMetadataRule implements \Componenta\DI\Attribute\Composi
     /** @var array{string, string}|null */
     public ?array $labels = null;
 
-    /** @var WeakReference<MutableArgumentOptions>|null */
-    public ?WeakReference $argument = null;
+    /** @var list<WeakReference<MutableArgumentOptions>> */
+    public array $arguments = [];
 
     public function validate(
         \Componenta\DI\Attribute\Composition\AttributeUsage $attribute,
@@ -144,7 +144,8 @@ final class ReadArgumentMetadataRule implements \Componenta\DI\Attribute\Composi
         }
 
         $this->labels = [$original, $second->label];
-        $this->argument = WeakReference::create($first);
+        $this->arguments[] = WeakReference::create($first);
+        $this->arguments[] = WeakReference::create($second);
     }
 }
 
@@ -174,8 +175,10 @@ test('composition rules read fresh argument values without retaining them in a s
     expect($container->call(__NAMESPACE__ . '\\readArgumentMetadata', ['value' => 'provided']))
         ->toBe('provided')
         ->and($rule->labels)->toBe(['declared', 'declared'])
-        ->and($rule->argument)->not->toBeNull()
-        ->and($rule->argument?->get())->toBeNull();
+        ->and($rule->arguments)->not->toBe([]);
+    foreach ($rule->arguments as $reference) {
+        expect($reference->get())->toBeNull();
+    }
 });
 
 function proxyFirstAttributeArgument(
