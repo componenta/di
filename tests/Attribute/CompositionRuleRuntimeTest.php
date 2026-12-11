@@ -170,11 +170,14 @@ test('fresh objects validate composition rules after earlier resolutions', funct
 
     try {
         CurrentRuleLimit::$current = 1;
-        expect($container->make($class))->toBeInstanceOf($class);
+        $first = $container->make($class);
+        expect($first)->toBeInstanceOf($class);
         CurrentRuleLimit::$current = -1;
         expect(fn() => $container->make($class))->toThrow(AttributeCompositionException::class, 'Attribute limit must be positive.');
         CurrentRuleLimit::$current = 2;
-        expect($container->make($class))->toBeInstanceOf($class);
+        $second = $container->make($class);
+        expect($second)->toBeInstanceOf($class)
+            ->and($second)->not->toBe($first);
     } finally {
         CurrentRuleLimit::$current = 1;
     }
