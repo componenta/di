@@ -16,6 +16,8 @@ use Psr\Container\ContainerInterface;
 
 class ParentHandler
 {
+    public static int $magicCalls = 0;
+
     /** @return array{string,class-string,string} */
     public static function concrete(Dependency $dependency, string $tail = 'default'): array
     {
@@ -28,6 +30,7 @@ class ParentHandler
      */
     public static function __callStatic(string $method, array $arguments): array
     {
+        ++self::$magicCalls;
         if (($arguments['failure'] ?? null) instanceof DomainException) {
             throw $arguments['failure'];
         }
@@ -53,6 +56,7 @@ class ChildHandler extends ParentHandler
      */
     public static function __callStatic(string $method, array $arguments): array
     {
+        ++self::$magicCalls;
         return ['child magic', static::class, $method, $arguments];
     }
 }
@@ -214,6 +218,7 @@ test('a failed qualification diagnostic is normalized before any magic body runs
     $container = new ContainerBuilder()->build();
     $target = [new ChildHandler(), ParentHandler::class . '::shadowed'];
     $cause = new DomainException('Original qualification failure.');
+    $magicCalls = ParentHandler::$magicCalls;
     $diagnostics = [];
     set_error_handler(static function (int $severity) use (&$diagnostics, $cause): never {
         $diagnostics[] = $severity;
@@ -225,7 +230,8 @@ test('a failed qualification diagnostic is normalized before any magic body runs
             \PHPUnit\Framework\Assert::fail('Qualification must reject the callable.');
         } catch (InvalidCallableException $failure) {
             expect($failure->getPrevious())->toBe($cause)
-                ->and($diagnostics)->toBe([E_DEPRECATED]);
+                ->and($diagnostics)->toBe([E_DEPRECATED])
+                ->and(ParentHandler::$magicCalls)->toBe($magicCalls);
         }
     } finally {
         restore_error_handler();
