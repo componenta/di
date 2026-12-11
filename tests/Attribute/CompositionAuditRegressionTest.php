@@ -18,9 +18,11 @@ final readonly class AuditRuleAttribute {}
 
 final readonly class AuditForeignCompositionRule implements AttributeCompositionRuleInterface
 {
+    public function __construct(private ResolutionException $cause) {}
+
     public function validate(AttributeUsage $attribute, AttributeSet $set): void
     {
-        throw new ResolutionException('foreign runtime-classified failure');
+        throw $this->cause;
     }
 }
 
@@ -49,10 +51,11 @@ test('readonly properties receive the final transformed source value', function 
 });
 
 test('composition rules always expose AttributeCompositionException at the composition boundary', function (): void {
+    $cause = new ResolutionException('foreign runtime-classified failure');
     $container = (new ContainerBuilder())
         ->addAttributeDefinition(new AttributeDefinition(
             AuditRuleAttribute::class,
-            rules: [new AuditForeignCompositionRule()],
+            rules: [new AuditForeignCompositionRule($cause)],
         ))
         ->build();
 
@@ -62,7 +65,8 @@ test('composition rules always expose AttributeCompositionException at the compo
             ['value' => 'ok'],
         );
     } catch (AttributeCompositionException $error) {
-        expect($error->getPrevious())->toBeInstanceOf(ResolutionException::class);
+        expect($error->getPrevious())->toBeInstanceOf(ResolutionException::class)
+            ->and($error->getPrevious())->toBe($cause);
         return;
     }
 
