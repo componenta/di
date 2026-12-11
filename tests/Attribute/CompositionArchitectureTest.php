@@ -106,8 +106,12 @@ test('custom composition rules see the complete attribute set before execution',
     $complete = (new ReflectionMethod(RuleTarget::class, 'complete'))->getParameters()[0];
 
     expect(fn() => $plans->build($missing))
-        ->toThrow(AttributeCompositionException::class, 'RuleA requires RuleB')
-        ->and($plans->build($complete)->usages)->toHaveCount(2);
+        ->toThrow(AttributeCompositionException::class, 'RuleA requires RuleB');
+    $usages = $plans->build($complete)->usages;
+    $classes = array_map(static fn(AttributeUsage $usage): string => $usage->attributeClass, $usages);
+    sort($classes, SORT_STRING);
+    expect($usages)->toHaveCount(2)
+        ->and($classes)->toBe([RuleA::class, RuleB::class]);
 });
 
 test('declarative requirements reject a missing companion attribute', function (bool $capability): void {
@@ -180,12 +184,19 @@ test('plan memoization invalidates when registry semantics change', function ():
     $plans = new AttributePlanBuilder($registry);
     $parameter = (new ReflectionMethod(RuleTarget::class, 'complete'))->getParameters()[0];
 
-    expect($plans->build($parameter)->usages)->toHaveCount(1);
+    $initial = $plans->build($parameter)->usages;
+    expect($initial)->toHaveCount(1)
+        ->and(array_map(static fn(AttributeUsage $usage): string => $usage->attributeClass, $initial))
+        ->toBe([RuleA::class]);
 
     $registry->defineCapability(new CapabilityPolicy(AuditSelectorCapability::class, 2));
     $registry->register(new AttributeDefinition(RuleB::class, capabilities: [AuditSelectorCapability::class]));
 
-    expect($plans->build($parameter)->usages)->toHaveCount(2);
+    $updated = $plans->build($parameter)->usages;
+    $classes = array_map(static fn(AttributeUsage $usage): string => $usage->attributeClass, $updated);
+    sort($classes, SORT_STRING);
+    expect($updated)->toHaveCount(2)
+        ->and($classes)->toBe([RuleA::class, RuleB::class]);
 });
 
 test('inherited semantic definitions never resolve by registration order when equally specific', function (): void {
