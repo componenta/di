@@ -159,7 +159,11 @@ it('keeps factory and invokable results outside the attribute lifecycle', functi
     expect($shared->events)->toBe(['constructor'])
         ->and($fresh->events)->toBe(['constructor'])
         ->and($shared->value)->toBe('native-default')
+        ->and($fresh->value)->toBe('native-default')
         ->and($shared->property)->toBe('untouched')
+        ->and($fresh->property)->toBe('untouched')
+        ->and($shared->dependency)->toBeNull()
+        ->and($fresh->dependency)->toBeNull()
         ->and($fresh)->not->toBe($shared)
         ->and($di->get(ExplicitProduct::class))->toBe($shared);
 })->with(['factory', 'definition', 'invokable']);
