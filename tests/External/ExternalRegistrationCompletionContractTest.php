@@ -235,8 +235,24 @@ test('an attached container caches its result only after its dependency has a co
 
 test('an incomplete route in one execution leaves a shared factory in another Fiber eligible for caching', function (): void {
     $root = (new ContainerBuilder())->addService('source', 'local')->build();
-    $root->addContainer(new OwnershipContainer(['source' => 'remote'], static function (string $id) use ($root): bool {
-        return $id === 'source' && $root->get('source') === 'local';
+    $probe = new class () {
+        public bool $active = false;
+        public bool $reentered = false;
+    };
+    $root->addContainer(new OwnershipContainer(['source' => 'remote'], static function (string $id) use ($root, $probe): bool {
+        if ($id !== 'source') {
+            return false;
+        }
+        if ($probe->active) {
+            $probe->reentered = true;
+            return false;
+        }
+        $probe->active = true;
+        try {
+            return $root->get('source') === 'local';
+        } finally {
+            $probe->active = false;
+        }
     }));
     $attached = (new ContainerBuilder())->addFactory('job', static function (): Product {
         if (Fiber::getCurrent() !== null) {
@@ -251,7 +267,8 @@ test('an incomplete route in one execution leaves a shared factory in another Fi
     $source = $root->get('source');
     $pending->resume();
 
-    expect($source)->toBe('remote')
+    expect($probe->reentered)->toBeFalse()
+        ->and($source)->toBe('remote')
         ->and($pending->getReturn())->toEqual(new Product('complete'))
         ->and($root->get('job'))->toBe($pending->getReturn());
 });
