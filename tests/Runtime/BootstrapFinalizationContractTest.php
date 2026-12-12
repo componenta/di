@@ -29,6 +29,7 @@ final class BootstrapFinalizationUnrelatedMetadata {}
 final class BootstrapFinalizationCapture
 {
     public ?Container $container = null;
+    public mixed $dependency = null;
     public bool $ready = false;
 }
 
@@ -118,10 +119,11 @@ test('bootstrap finalization permits unrelated metadata loaded by later resolver
     spl_autoload_register($autoload);
 
     try {
+        $observed = null;
         $di = container([
             ConfigKey::ATTRIBUTE_DEFINITIONS => [
-                static function (Container $di) use ($class): AttributeDefinition {
-                    $di->get($class);
+                static function (Container $di) use ($class, &$observed): AttributeDefinition {
+                    $observed = $di->get($class);
                     return new AttributeDefinition(BootstrapFinalizationExtension::class);
                 },
             ],
@@ -133,7 +135,8 @@ test('bootstrap finalization permits unrelated metadata loaded by later resolver
             throw new LogicException('Expected the bootstrap dependency.');
         }
 
-        expect(BootstrapFinalizationState::$constructions)->toBe(1)
+        expect($cached)->toBe($observed)
+            ->and(BootstrapFinalizationState::$constructions)->toBe(1)
             ->and($di->get($class))->toBe($cached)
             ->and($cached->dependency)->toBeNull()
             ->and($cached->value)->toBe('fallback');
@@ -174,7 +177,7 @@ test('bootstrap finalization records dependencies first created during the final
         if (!$di instanceof Container) {
             throw new LogicException('Expected the bootstrapping container.');
         }
-        $di->get($class);
+        $captured->dependency = $di->get($class);
         $alias = $changesSemantics
             ? ($kind === 'property' ? Inject::class : EntryId::class)
             : BootstrapFinalizationUnrelatedMetadata::class;
@@ -200,11 +203,13 @@ test('bootstrap finalization records dependencies first created during the final
             expect($build)->toThrow(InvalidConfigurationException::class, $class);
         } else {
             $di = $build();
+            expect(class_exists(__NAMESPACE__ . '\\' . $attribute, false))->toBeTrue();
             $cached = $di->get($class);
             if (!$cached instanceof BootstrapFinalizationState) {
                 throw new LogicException('Expected the bootstrap dependency.');
             }
-            expect($di->get($class))->toBe($cached)
+            expect($cached)->toBe($captured->dependency)
+                ->and($di->get($class))->toBe($cached)
                 ->and($cached->dependency)->toBeNull()
                 ->and($cached->value)->toBe('fallback');
             $fresh = $di->make($class);
@@ -261,7 +266,7 @@ test('bootstrap finalization rechecks dependencies discovered by the final avail
         if (!$di instanceof Container) {
             throw new LogicException('Expected the bootstrapping container.');
         }
-        $di->get($class);
+        $captured->dependency = $di->get($class);
         if ($deferred) {
             $captured->ready = true;
         } else {
@@ -290,12 +295,14 @@ test('bootstrap finalization rechecks dependencies discovered by the final avail
             expect($build)->toThrow(InvalidConfigurationException::class, $class);
         } else {
             $di = $build();
+            expect(class_exists($qualifiedAttribute, false))->toBeTrue();
             $cached = $di->get($class);
             $fresh = $di->make($class);
             if (!$cached instanceof BootstrapFinalizationState || !$fresh instanceof BootstrapFinalizationState) {
                 throw new LogicException('Expected bootstrap and fresh dependencies.');
             }
-            expect($di->get($class))->toBe($cached)
+            expect($cached)->toBe($captured->dependency)
+                ->and($di->get($class))->toBe($cached)
                 ->and($fresh)->not->toBe($cached)
                 ->and($cached->dependency)->toBeNull()
                 ->and($fresh->dependency)->toBeNull()
