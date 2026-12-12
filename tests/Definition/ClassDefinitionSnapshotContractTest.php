@@ -147,6 +147,7 @@ test('class definition admission snapshots nested argument and method routing re
     $resolved = product($container->get('product'));
     $fresh = product($container->make('product'));
 
+    expect($fresh)->not->toBe($resolved);
     foreach ([$resolved, $fresh] as $value) {
         expect($value->payload)->toBe(['nested' => ['label' => 'constructor']])
             ->and($value->method)->toBe('configure')
@@ -179,6 +180,9 @@ test('shared configured array edges keep literal objects and fresh service refer
     $second = product($container->make('product'));
     $third = product($container->make('product'));
 
+    expect($second)->not->toBe($first)
+        ->and($third)->not->toBe($first)
+        ->and($third)->not->toBe($second);
     foreach ([$first, $second, $third] as $index => $value) {
         $expected = ['literal' => $literal, 'dependency' => $index === 0 ? $initial : $replacement];
         expect($value->payload)->toBe(['left' => $expected, 'right' => $expected])
@@ -210,7 +214,10 @@ test('class definition snapshots own referenced siblings after an ordinary neste
         'right' => ['value' => 'registered array'],
     ];
 
-    foreach ([$container->get('product'), $container->make('product')] as $entry) {
+    $sharedProduct = $container->get('product');
+    $freshProduct = $container->make('product');
+    expect($freshProduct)->not->toBe($sharedProduct);
+    foreach ([$sharedProduct, $freshProduct] as $entry) {
         $resolved = product($entry);
         expect($resolved->payload)->toBe($expected)
             ->and($resolved->configured)->toBe($expected);
