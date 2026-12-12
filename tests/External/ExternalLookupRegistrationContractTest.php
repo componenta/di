@@ -99,7 +99,8 @@ test('a newly registered ownership failure releases the outer lookup guard for r
         $di->get('entry');
         \PHPUnit\Framework\Assert::fail('The newly registered owner must be queried.');
     } catch (ResolutionException $exception) {
-        expect($exception->getPrevious())->toBe($failure);
+        expect($exception->getPrevious())->toBe($failure)
+            ->and($exception->serviceId)->toBe('entry');
     }
 
     expect($di->get('entry'))->toBe('external')
