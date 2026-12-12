@@ -175,20 +175,27 @@ test('only the creation fiber can materialize deferred parameters while its hand
     [, $runtime] = new ContainerBuilder()
         ->addAttributeDefinition(new AttributeDefinition(CreationContextExtension::class, $handler, phase: AttributePhase::BeforeInstantiation))
         ->assemble();
+    $executions = [];
+    $source = static function () use (&$executions): array {
+        $executions[] = Fiber::getCurrent();
+        return ['value' => Fiber::getCurrent() === null ? 3 : 7];
+    };
     $fiber = new Fiber(static fn(): object => $runtime->objects->create(
         CreationContextProduct::class,
-        resolveParameters: static fn(): array => ['value' => Fiber::getCurrent() === null ? 3 : 7],
+        resolveParameters: $source,
     ));
     expect($fiber->start())->toBe('before');
     $context = $retained->observed ?? throw new LogicException('Expected an active context.');
 
     try {
-        expect(static fn(): array => $context->parameters)->toThrow(LogicException::class, 'execution');
+        expect(static fn(): array => $context->parameters)->toThrow(LogicException::class, 'execution')
+            ->and($executions)->toBe([]);
     } finally {
         $fiber->resume();
     }
 
-    expect($fiber->getReturn())->toEqual(new CreationContextProduct(7));
+    expect($fiber->getReturn())->toEqual(new CreationContextProduct(7))
+        ->and($executions)->toBe([$fiber]);
 });
 
 test('a retained context cannot redispatch lifecycle handlers for a completed phase', function (): void {
