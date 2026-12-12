@@ -367,15 +367,20 @@ test('a forwarding property handler preserves eager creation and lazy companions
     $first = fixtureInstance($pipeline->create(ForwardedMakeProperties::class), ForwardedMakeProperties::class);
     $second = fixtureInstance($pipeline->create(ForwardedMakeProperties::class), ForwardedMakeProperties::class);
 
+    $reflection = new ReflectionClass(SelectedMakeProduct::class);
     expect(SelectedMakeProduct::$constructions)->toBe(2)
         ->and($first->eager)->not->toBe($second->eager)
+        ->and($reflection->isUninitializedLazyObject($first->eager))->toBeFalse()
+        ->and($reflection->isUninitializedLazyObject($second->eager))->toBeFalse()
         ->and($first->eager->value)->toBe('ready')
         ->and($second->eager->value)->toBe('ready')
-        ->and(new ReflectionClass(SelectedMakeProduct::class)->isUninitializedLazyObject($first->deferred))->toBeTrue()
-        ->and(new ReflectionClass(SelectedMakeProduct::class)->isUninitializedLazyObject($second->deferred))->toBeTrue()
+        ->and($reflection->isUninitializedLazyObject($first->deferred))->toBeTrue()
+        ->and($reflection->isUninitializedLazyObject($second->deferred))->toBeTrue()
         ->and($first->deferred)->not->toBe($second->deferred)
         ->and($first->deferred->value)->toBe('ready')
         ->and(SelectedMakeProduct::$constructions)->toBe(3)
+        ->and($reflection->initializeLazyObject($first->deferred))->not->toBe($first->deferred)
         ->and($second->deferred->value)->toBe('ready')
-        ->and(SelectedMakeProduct::$constructions)->toBe(4);
+        ->and(SelectedMakeProduct::$constructions)->toBe(4)
+        ->and($reflection->initializeLazyObject($second->deferred))->not->toBe($second->deferred);
 });
