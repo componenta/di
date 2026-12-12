@@ -392,6 +392,7 @@ test('invalid active predecessors stop native arguments of skipped property prox
         ->and(Trace::$events)->toBe($discoveredByArgument ? ['loader', 'argument'] : ['loader'])
         ->and(Trace::$constructors)->toBe(0)
         ->and(Trace::$products)->toBe(0)
+        ->and(Trace::$arguments)->toHaveCount($discoveredByArgument ? 1 : 0)
         ->and(array_all(Trace::$arguments, static fn(WeakReference $reference): bool => $reference->get() === null))->toBeTrue();
 })->with(['known invalid prefix' => false, 'first proxy argument reveals invalid prefix' => true])
     ->with(['cached plans' => false, 'uncached plans' => true]);
