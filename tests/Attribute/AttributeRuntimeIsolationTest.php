@@ -29,6 +29,9 @@ final class AuditStatefulParameterAttribute
 
 final class AuditStatefulParameterHandler implements ParameterAttributeHandlerInterface
 {
+    /** @var list<AuditStatefulParameterAttribute> */
+    public array $observed = [];
+
     public function resolveParameter(
         object $attribute,
         ParameterTarget $target,
@@ -43,6 +46,7 @@ final class AuditStatefulParameterHandler implements ParameterAttributeHandlerIn
             throw new LogicException('Parameter attribute runtime state leaked between resolutions.');
         }
         $attribute->runtimeState = new \stdClass();
+        $this->observed[] = $attribute;
         return ParameterAttributeValue::resolved('isolated');
     }
 }
@@ -60,6 +64,9 @@ final class AuditStatefulObjectHandler implements AttributeHandlerInterface
 {
     public int $calls = 0;
 
+    /** @var list<AuditStatefulObjectAttribute> */
+    public array $observed = [];
+
     public function handle(object $attribute, Reflector $target, ObjectCreationContext $context): void
     {
         if (!$attribute instanceof AuditStatefulObjectAttribute || !$target instanceof ReflectionClass) {
@@ -69,6 +76,7 @@ final class AuditStatefulObjectHandler implements AttributeHandlerInterface
             throw new LogicException('Object attribute runtime state leaked between resolutions.');
         }
         $attribute->runtimeState = new \stdClass();
+        $this->observed[] = $attribute;
         ++$this->calls;
     }
 }
@@ -103,10 +111,11 @@ final class AuditConstructorLifecycleHandler implements AttributeHandlerInterfac
 }
 
 test('parameter attribute runtime instances are isolated between calls', function (): void {
+    $handler = new AuditStatefulParameterHandler();
     $container = (new ContainerBuilder())
         ->addAttributeDefinition(new AttributeDefinition(
             AuditStatefulParameterAttribute::class,
-            new AuditStatefulParameterHandler(),
+            $handler,
             capabilities: [ValueProvider::class],
         ))
         ->build();
@@ -114,7 +123,10 @@ test('parameter attribute runtime instances are isolated between calls', functio
     $callable = static fn(#[AuditStatefulParameterAttribute] string $value): string => $value;
 
     expect($container->call($callable))->toBe('isolated')
-        ->and($container->call($callable))->toBe('isolated');
+        ->and($handler->observed)->toHaveCount(1)
+        ->and($container->call($callable))->toBe('isolated')
+        ->and($handler->observed)->toHaveCount(2)
+        ->and($handler->observed[1])->not->toBe($handler->observed[0]);
 });
 
 test('object attribute runtime instances are isolated between object creations', function (): void {
@@ -129,7 +141,9 @@ test('object attribute runtime instances are isolated between object creations',
     expect($container->make(AuditStatefulObjectTarget::class))->toBeInstanceOf(AuditStatefulObjectTarget::class)
         ->and($handler->calls)->toBe(1)
         ->and($container->make(AuditStatefulObjectTarget::class))->toBeInstanceOf(AuditStatefulObjectTarget::class)
-        ->and($handler->calls)->toBe(2);
+        ->and($handler->calls)->toBe(2)
+        ->and($handler->observed)->toHaveCount(2)
+        ->and($handler->observed[1])->not->toBe($handler->observed[0]);
 });
 
 test('attribute constructors run once per actual handler invocation and never for plan metadata in every environment', function (string $environment): void {
