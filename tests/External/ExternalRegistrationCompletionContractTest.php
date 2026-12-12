@@ -296,18 +296,23 @@ test('a shared deferred object retries initialization after an incomplete extern
         })->build();
     $state = new class () {
         public bool $armed = false;
-        public bool $attempted = false;
+        public ?string $provisional = null;
+        public ?ResolutionException $failure = null;
         public LazyProduct|ProxyProduct|Product|null $entry = null;
     };
-    $container->addContainer(new OwnershipContainer(['source' => 'remote'], static function (string $id) use ($container, $type, $entryId, $state): bool {
+    $container->addContainer(new OwnershipContainer(['source' => 'remote'], static function (string $id) use ($container, $type, $state): bool {
         if ($id !== 'source') {
             return false;
         }
         if ($state->armed) {
             $state->armed = false;
             $entry = $state->entry ??= deferredProduct($container, $type);
-            expect(static fn(): string => $entry->value)->toThrow(ResolutionException::class, $entryId);
-            $state->attempted = true;
+            try {
+                /** @throws ResolutionException A native lazy property access can run the initializer. */
+                $state->provisional = $entry->value;
+            } catch (ResolutionException $failure) {
+                $state->failure = $failure;
+            }
         }
         return true;
     }));
@@ -318,7 +323,10 @@ test('a shared deferred object retries initialization after an incomplete extern
     $resolved = deferredProduct($container, $type);
 
     expect($source)->toBe('remote')
-        ->and($state->attempted)->toBeTrue()
+        ->and($state->provisional)->toBeNull()
+        ->and($state->failure)->toBeInstanceOf(ResolutionException::class)
+        ->and($state->failure?->getMessage())->toContain($entryId)
+        ->and($state->failure?->serviceId)->toBe($entryId)
         ->and($resolved)->toBe($state->entry)
         ->and($resolved->value)->toBe('remote');
 })->with([
