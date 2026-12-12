@@ -403,7 +403,8 @@ test('nested classification in one execution keeps the original attribute lookup
         $query = nextAlias();
         $type = $query . 'Trigger';
         $outer = labelPipeline($targets, new LabelResolver($query, $lookup), new OptionalTypeResolver($type));
-        $inner = labelPipeline($targets, new LabelResolver(nextAlias(), $lookup));
+        $innerLabel = new LabelResolver(nextAlias(), $lookup);
+        $inner = labelPipeline($targets, $innerLabel);
         $nested = [];
         $target = $outer->target(new ReflectionParameter(__NAMESPACE__ . '\\render', 0));
         $loader = static function (string $class) use ($query, $type, $inner, $target, &$nested): void {
@@ -415,7 +416,8 @@ test('nested classification in one execution keeps the original attribute lookup
         spl_autoload_register($loader);
         try {
             expect($outer->resolveTargets([$target]))->toBe(['attribute'])
-                ->and($nested)->toBe([['default']]);
+                ->and($nested)->toBe([['default']])
+                ->and($innerLabel->classifications)->toBeGreaterThan(0);
         } finally {
             spl_autoload_unregister($loader);
         }
