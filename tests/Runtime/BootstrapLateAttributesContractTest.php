@@ -114,7 +114,8 @@ it('rejects bootstrap attributes that become available after their execution pha
                 return new AttributeDefinition(BootstrapLateExtension::class);
             },
         ],
-    ]))->toThrow(InvalidConfigurationException::class, $class);
+    ]))->toThrow(InvalidConfigurationException::class, $class)
+        ->and(class_exists(__NAMESPACE__ . '\\' . $attribute, false))->toBeTrue();
 })->with(['before', 'earlier property']);
 
 it('rejects a parameter attribute loaded by a resolver that did not execute it', function (): void {
@@ -146,7 +147,8 @@ it('rejects a parameter attribute loaded by a resolver that did not execute it',
                 return new AttributeDefinition(BootstrapLateExtension::class);
             },
         ],
-    ]))->toThrow(InvalidConfigurationException::class, $class);
+    ]))->toThrow(InvalidConfigurationException::class, $class)
+        ->and(class_exists(__NAMESPACE__ . '\\' . $attribute, false))->toBeTrue();
 });
 
 
