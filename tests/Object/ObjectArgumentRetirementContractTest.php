@@ -350,6 +350,20 @@ final readonly class StagedInput
     public function __construct(public EntryParameters $parameters) {}
 }
 
+function assertRetiredInputConflict(Closure $read, string $dto, string $alias): void
+{
+    try {
+        $read();
+        throw new LogicException('Expected a conflict for the released mapped input.');
+    } catch (RequestParameterSourceConflictException $error) {
+        expect($error->dtoClass)->toBe($dto)
+            ->and($error->key)->toBe('label')
+            ->and($error->source)->toBe($alias)
+            ->and($error->parameter)->toBe('label')
+            ->and($error->getMessage())->toContain('label');
+    }
+}
+
 test('object construction cannot publish a mapped constructor argument whose source was revealed by input retirement', function (string $strategy, bool $targeted, bool $related): void {
     $suffix = bin2hex(random_bytes(5));
     $class = __NAMESPACE__ . '\\Mapped_' . $suffix;
@@ -400,14 +414,23 @@ test('object construction cannot publish a mapped constructor argument whose sou
         $mapping->call($stage, [ServerRequestInterface::class => $request]),
         StagedInput::class,
     )->parameters;
-    $read = static fn(): string => fixtureInstance(
+    $create = static fn(): ClassifiedProduct => fixtureInstance(
         $pipeline->create($class, resolveParameters: $resolve),
         ClassifiedProduct::class,
-    )->label;
+    );
 
     Product::$events = [];
+    if ($strategy === 'eager') {
+        $read = static fn(): string => $create()->label;
+    } else {
+        $entry = $create();
+        expect(new ReflectionClass($class)->isUninitializedLazyObject($entry))->toBeTrue()
+            ->and(Product::$events)->toBe([]);
+        $read = static fn(): string => $entry->label;
+    }
+
     if ($related) {
-        expect($read)->toThrow(RequestParameterSourceConflictException::class, 'label');
+        assertRetiredInputConflict($read, $class, $alias);
     } else {
         expect($read())->toBe('mapped');
     }
@@ -471,8 +494,8 @@ test('request mapping checks consumed DTO sources after releasing the mapped inp
 
     Product::$events = [];
     if ($related) {
-        expect($invoke)->toThrow(RequestParameterSourceConflictException::class, 'label')
-            ->and(Product::$events)->toBe(['mapped', 'released mapped input']);
+        assertRetiredInputConflict($invoke, __NAMESPACE__ . '\\Dto_' . $suffix, $alias);
+        expect(Product::$events)->toBe(['mapped', 'released mapped input']);
     } else {
         expect($invoke())->toBe('mapped')
             ->and(Product::$events)->toBe(['mapped', 'released mapped input', 'body']);
@@ -560,8 +583,8 @@ test('request mapping retains DTO source checks for variadic elements returned b
 
     Product::$events = [];
     if ($related && $keepMapped) {
-        expect($invoke)->toThrow(RequestParameterSourceConflictException::class, 'label')
-            ->and(Product::$events)->toBe(['fallback', 'mapped', 'released mapped input']);
+        assertRetiredInputConflict($invoke, __NAMESPACE__ . '\\VariadicDto_' . $suffix, $alias);
+        expect(Product::$events)->toBe(['fallback', 'mapped', 'released mapped input']);
     } else {
         expect($invoke())->toBe($keepMapped ? 'fallback,mapped' : 'fallback')
             ->and(Product::$events)->toBe(['fallback', 'mapped', 'released mapped input', 'body']);

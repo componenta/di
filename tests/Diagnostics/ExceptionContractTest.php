@@ -311,7 +311,11 @@ test('constructor failures keep their cause and recover without a completed fail
         expect(new \ReflectionClass($class)->isUninitializedLazyObject($entry))->toBeTrue()
             ->and($container->get($class))->toBe($entry);
     } else {
-        expect($entry)->toBeNull()->and($error)->toBeInstanceOf(ResolutionException::class);
+        if (!$error instanceof ResolutionException) {
+            throw new RuntimeException('Expected a failed service resolution.', previous: $error);
+        }
+        expect($entry)->toBeNull()
+            ->and($error->serviceId)->toBe($class);
     }
 
     $state->fail = false;

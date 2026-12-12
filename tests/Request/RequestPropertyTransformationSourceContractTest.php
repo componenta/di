@@ -36,6 +36,8 @@ final class State
     public static int $invoked = 0;
     /** @var list<mixed> */
     public static array $values = [];
+    /** @var list<string> */
+    public static array $casterNames = [];
 
     public static function prepare(): void
     {
@@ -54,6 +56,7 @@ final class Provider implements CasterProviderInterface, CasterInterface
 
     public function provide(string $name): CasterInterface
     {
+        State::$casterNames[] = $name;
         State::prepare();
         return $this;
     }
@@ -61,14 +64,14 @@ final class Provider implements CasterProviderInterface, CasterInterface
     public function cast(mixed $value): mixed
     {
         State::$values[] = $value;
-        return $value;
+        return is_string($value) ? 'cast:' . $value : $value;
     }
 }
 
 function transform(string $value, Dependency $dependency): string
 {
     State::$values[] = $value;
-    return $value;
+    return 'transform:' . $value;
 }
 
 define(__NAMESPACE__ . '\\TRANSFORM', transform(...));
@@ -93,6 +96,7 @@ beforeEach(function (): void {
     State::$reveal = false;
     State::$prepared = State::$constructed = State::$written = State::$invoked = 0;
     State::$values = [];
+    State::$casterNames = [];
 });
 
 test('property transformations recheck mapped sources after preparing their dependencies', function (
@@ -132,7 +136,8 @@ test('property transformations recheck mapped sources after preparing their depe
     $request = (new ServerRequest('GET', '/'))->withQueryParams(['role' => 'mapped value']);
 
     if ($discovery === 'unavailable') {
-        expect($container->call($target, [ServerRequestInterface::class => $request]))->toBe('mapped value')
+        expect($container->call($target, [ServerRequestInterface::class => $request]))
+            ->toBe($transform ? 'transform:mapped value' : 'cast:mapped value')
             ->and(State::$values)->toBe(['mapped value'])
             ->and(State::$written)->toBe(1)
             ->and(State::$invoked)->toBe(1);
@@ -153,6 +158,7 @@ test('property transformations recheck mapped sources after preparing their depe
     }
 
     expect(State::$prepared)->toBe($discovery === 'already available' ? 0 : 1)
+        ->and(State::$casterNames)->toBe($transform || $discovery === 'already available' ? [] : ['role'])
         ->and(State::$constructed)->toBe($noConstructor || $discovery === 'already available' ? 0 : 1);
 })->with(['Cast' => false, 'Transform' => true])
     ->with(['constructor' => false, 'NoConstructor' => true])
@@ -179,12 +185,16 @@ test('transforming a provider-owned property does not materialize unused context
     }
     [$container, $runtime] = builder($uncached)->assemble();
 
-    $entry = $runtime->objects->create($class, resolveParameters: static function (): never {
+    $parametersRequested = false;
+    $entry = $runtime->objects->create($class, resolveParameters: static function () use (&$parametersRequested): never {
+        $parametersRequested = true;
         throw new \LogicException('The provider supplies the value without reading the public parameter bag.');
     });
 
-    expect(get_object_vars($entry))->toBe(['role' => 'trusted value'])
+    expect(get_object_vars($entry))->toBe(['role' => $transform ? 'transform:trusted value' : 'cast:trusted value'])
+        ->and($parametersRequested)->toBeFalse()
         ->and(State::$values)->toBe(['trusted value'])
-        ->and(State::$prepared)->toBe(1);
+        ->and(State::$prepared)->toBe(1)
+        ->and(State::$casterNames)->toBe($transform ? [] : ['role']);
 })->with(['Cast' => false, 'Transform' => true])
     ->with(['cached plans' => false, 'non-memoized plans' => true]);
