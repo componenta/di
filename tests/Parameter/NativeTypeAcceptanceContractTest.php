@@ -11,6 +11,7 @@ interface Left {}
 interface Right {}
 final class Both implements Left, Right {}
 final class LeftOnly implements Left {}
+final class RightOnly implements Right {}
 enum Choice
 {
     case One;
@@ -20,7 +21,7 @@ enum Choice
 test('explicit parameters follow strict native PHP type acceptance', function (\Closure $call): void {
     $container = (new ContainerBuilder())->build();
     $values = [null, true, false, 0, 1.25, '', '1', 'text', [], [1], new \stdClass(),
-        new \ArrayIterator([1]), static fn(): int => 7, 'strlen', new Both(), new LeftOnly(), Choice::One];
+        new \ArrayIterator([1]), static fn(): int => 7, 'strlen', new Both(), new LeftOnly(), new RightOnly(), Choice::One];
 
     foreach ($values as $value) {
         $accepted = true;
