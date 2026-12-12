@@ -70,14 +70,17 @@ test('parent and child private properties with the same name receive their own s
         ->addService('private.child', $child)
         ->build();
 
+    $reflection = new ReflectionClass($class);
     foreach ([1, 2] as $_attempt) {
         $entry = $container->make($class);
         if (!$entry instanceof ChildOwner) {
             throw new LogicException('Expected the private-property owner.');
         }
 
-        expect($entry::class)->toBe(new ReflectionClass($class)->getName())
+        expect($entry::class)->toBe($reflection->getName())
+            ->and($reflection->isUninitializedLazyObject($entry))->toBe($class !== ChildOwner::class)
             ->and($entry->parentDependency())->toBe($parent)
+            ->and($reflection->isUninitializedLazyObject($entry))->toBeFalse()
             ->and($entry->childDependency())->toBe($child);
     }
 })->with([ChildOwner::class, LazyChildOwner::class, ProxyChildOwner::class]);
