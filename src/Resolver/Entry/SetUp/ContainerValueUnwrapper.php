@@ -10,8 +10,10 @@ use Componenta\Config\ContainerEntry;
 use Componenta\Config\ContainerValue;
 use Componenta\Config\EnvironmentEntry;
 use Componenta\Config\LazyValue;
-use ReflectionNamedType;
+use Componenta\Config\ValueType;
 use ReflectionParameter;
+
+use function Componenta\DI\Internal\env_value_type;
 
 /** Resolves Componenta config value objects used by #[SetUp]. */
 final readonly class ContainerValueUnwrapper implements SetUpValueUnwrapperInterface
@@ -51,22 +53,17 @@ final readonly class ContainerValueUnwrapper implements SetUpValueUnwrapperInter
             return $value;
         }
 
-        $type = $parameter->getType();
-        $typeName = $parameter->isVariadic()
-            ? 'array'
-            : ($type instanceof ReflectionNamedType ? $type->getName() : null);
-        if (!in_array($typeName, ['string', 'int', 'float', 'bool', 'array'], true)) {
+        $type = env_value_type($parameter->getType(), $parameter->isVariadic());
+        if ($type === ValueType::Mixed) {
             return $value;
         }
 
-        $leaf = new Config(['value' => $value], $environment);
+        // Resolve nested descriptors and detach array references in an isolated config.
+        if (is_array($value) || is_object($value)) {
+            $leaf = new Config(['value' => $value], $environment);
+            $value = $leaf->get('value');
+        }
 
-        return match ($typeName) {
-            'string' => $leaf->string('value'),
-            'int' => $leaf->int('value'),
-            'float' => $leaf->float('value'),
-            'bool' => $leaf->bool('value'),
-            'array' => $leaf->array('value'),
-        };
+        return $type->convert($value, 'value');
     }
 }

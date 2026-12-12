@@ -296,6 +296,24 @@ test('attributed typed overrides must satisfy the type named by their key', func
         ]), AttributedTypedOverrideDto::class)->dependency)->toBe($validSecondOverride);
 });
 
+test('Env infers names at lowercase-to-uppercase boundaries and preserves literal names', function (): void {
+    $container = ContainerBuilder::configure(new Config([], new Environment([
+        'APP_MODE' => 'dev',
+        'API_URLPATH' => '/api',
+        'HTTP2PORT' => '8443',
+        'custom.Label' => 'ready',
+    ])))->build();
+
+    $values = $container->call(static fn(
+        #[Env] string $appMode,
+        #[Env] string $apiURLPath,
+        #[Env] int $http2Port,
+        #[Env('custom.Label')] string $label,
+    ): array => [$appMode, $apiURLPath, $http2Port, $label]);
+
+    expect($values)->toBe(['dev', '/api', 8443, 'ready']);
+});
+
 test('Env uses explicit names and converts values for scalar target types', function (): void {
     $container = ContainerBuilder::configure(new Config(
         [],

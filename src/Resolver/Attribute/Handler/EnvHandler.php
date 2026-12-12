@@ -26,7 +26,6 @@ use Reflector;
 use Throwable;
 
 use function Componenta\DI\Internal\env_value_type;
-use function Componenta\DI\Internal\normalize_env_name;
 
 /** Handles #[Env] on parameters and properties. */
 final class EnvHandler implements AttributeHandlerInterface, ParameterAttributeHandlerInterface
@@ -49,7 +48,7 @@ final class EnvHandler implements AttributeHandlerInterface, ParameterAttributeH
 
         try {
             return ParameterAttributeValue::resolved($this->resolveEnv(
-                envName: $attribute->name ?? normalize_env_name($target->name),
+                envName: $attribute->nameFor($target->name),
                 type: env_value_type($target->type, $target->variadic),
                 hasDefault: $attribute->default !== DefaultValue::None,
                 default: $attribute->default,
@@ -79,7 +78,7 @@ final class EnvHandler implements AttributeHandlerInterface, ParameterAttributeH
             $context->writeProperty(
                 $target,
                 $this->resolveEnv(
-                    envName: $attribute->name ?? normalize_env_name($target->getName()),
+                    envName: $attribute->nameFor($target->getName()),
                     type: env_value_type($target->getType()),
                     hasDefault: $attribute->default !== DefaultValue::None,
                     default: $attribute->default,

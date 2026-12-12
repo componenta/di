@@ -155,12 +155,6 @@ function env_value_type(?ReflectionType $type, bool $variadic = false): ValueTyp
     return ValueType::tryFrom($type->getName()) ?? ValueType::Mixed;
 }
 
-/** @internal */
-function normalize_env_name(string $name): string
-{
-    return strtoupper(preg_replace('/([a-z])([A-Z])/', '$1_$2', $name) ?? $name);
-}
-
 /**
  * @internal
  * @param ReflectionClass<object> $class

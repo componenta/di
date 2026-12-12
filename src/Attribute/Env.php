@@ -16,4 +16,9 @@ final readonly class Env implements ParameterSourceAttributeInterface
         public ?string $name = null,
         public mixed $default = DefaultValue::None,
     ) {}
+
+    public function nameFor(string $targetName): string
+    {
+        return $this->name ?? strtoupper(preg_replace('/([a-z])([A-Z])/', '$1_$2', $targetName) ?? $targetName);
+    }
 }

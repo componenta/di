@@ -12,7 +12,6 @@ use Psr\Container\ContainerInterface;
 use ReflectionParameter;
 
 use function Componenta\DI\Internal\env_value_type;
-use function Componenta\DI\Internal\normalize_env_name;
 
 /** Resolves #[Env] descriptors used as #[SetUp] parameter values. */
 final readonly class EnvUnwrapper implements SetUpValueUnwrapperInterface
@@ -35,7 +34,7 @@ final readonly class EnvUnwrapper implements SetUpValueUnwrapperInterface
             return $this->defaultOrFail($value, $key, 'configuration is unavailable');
         }
 
-        $name = $value->name ?? normalize_env_name($key);
+        $name = $value->nameFor($key);
         if (!$config->environment->has($name)) {
             return $this->defaultOrFail(
                 $value,

@@ -14,6 +14,9 @@ use Componenta\DI\Container;
 use Componenta\DI\ContainerFactory;
 use PHPUnit\Framework\Assert;
 
+use function Componenta\DI\Tests\Support\container;
+use function Componenta\DI\Tests\Support\fixtureInstance;
+
 #[SetUp('configure', [
     'port' => new Env('PORT'),
     'runtimePort' => new EnvironmentEntry('RUNTIME_PORT'),
@@ -89,3 +92,33 @@ test('SetUp resolves typed environment descriptors through the public runtime fa
     'enabled' => ['9001', 'yes', 9001, true, '9090', 'no', 9090, false],
     'disabled' => ['9090', 'no', 9090, false, '9001', 'yes', 9001, true],
 ]);
+
+#[SetUp('configure', [
+    'port' => new EnvironmentEntry('PORT', new EnvironmentEntry('FALLBACK_PORT')),
+    'ids' => new EnvironmentEntry('IDS', null),
+])]
+final class SetUpEnvironmentDefaults
+{
+    public ?int $port;
+    /** @var array<array-key, ?int> */
+    public array $ids;
+
+    public function configure(?int $port, ?int ...$ids): void
+    {
+        $this->port = $port;
+        $this->ids = $ids;
+    }
+}
+
+test('SetUp distinguishes a missing environment entry from a stored null and expands nullable variadics', function (): void {
+    $missing = container(config: new Config([], new Environment(['FALLBACK_PORT' => '8080'])));
+    $present = container(config: new Config([], new Environment(['PORT' => null, 'IDS' => [4, 7]])));
+
+    $first = fixtureInstance($missing->make(SetUpEnvironmentDefaults::class), SetUpEnvironmentDefaults::class);
+    $second = fixtureInstance($present->make(SetUpEnvironmentDefaults::class), SetUpEnvironmentDefaults::class);
+
+    expect($first->port)->toBe(8080)
+        ->and($first->ids)->toBe([])
+        ->and($second->port)->toBeNull()
+        ->and($second->ids)->toBe([4, 7]);
+});
