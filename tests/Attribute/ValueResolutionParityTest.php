@@ -15,6 +15,8 @@ use Componenta\DI\Attribute\Env;
 use Componenta\DI\Attribute\Init;
 use Componenta\DI\Attribute\Make;
 use Componenta\DI\Exception\ResolutionException;
+use Componenta\DI\PreparedCallable;
+use Componenta\DI\Resolver\Parameter\ParametersResolverInterface;
 use Componenta\DI\Tests\Support\ContainerBuilder;
 use Componenta\DI\Tests\Support\TestCasterProvider;
 use Componenta\DI\Tests\Support\TestCounter;
@@ -227,6 +229,28 @@ test('explicit parameters including null keep precedence over Config parameter r
     'named null' => [['value' => null], null],
     'positional null' => [[null], null],
 ]);
+
+test('Config resolves an explicit null default and prepared calls preserve native arguments', function (): void {
+    $container = ContainerBuilder::configure(new Config([], new Environment([])))->build();
+    $withNullDefault = static fn(
+        #[ConfigAttribute(new ConfigPath('application.missing'), default: null)]
+        ?string $value = 'php-default',
+    ): ?string => $value;
+    $withoutConfigDefault = static fn(
+        #[ConfigAttribute(new ConfigPath('application.missing'))]
+        ?string $value = 'php-default',
+    ): ?string => $value;
+    $prepared = new PreparedCallable($withNullDefault);
+    $parameters = $container->get(ParametersResolverInterface::class);
+    Assert::assertInstanceOf(ParametersResolverInterface::class, $parameters);
+    $arguments = $parameters->resolve((new \ReflectionFunction($withNullDefault))->getParameters());
+
+    expect($container->call($withNullDefault))->toBeNull()
+        ->and(fn() => $container->call($withoutConfigDefault))
+        ->toThrow(ResolutionException::class, "Configuration key 'application.missing' is missing")
+        ->and($container->call($prepared))->toBe('php-default')
+        ->and($container->call($prepared, $arguments))->toBeNull();
+});
 
 test('HTTP request transport is not a generic attributed typed override', function (): void {
     $configured = new ServerRequest('GET', '/configured');
