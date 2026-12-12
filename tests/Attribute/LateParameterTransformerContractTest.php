@@ -134,6 +134,9 @@ it('applies transformers loaded by the current source without replaying complete
         });
     }
     $container = $builder->build();
+    if ($bootstrap) {
+        expect($results)->toBe(['source:known:late']);
+    }
     for ($i = count($results); $i < 2; ++$i) {
         $results[] = $resolve($container);
     }
