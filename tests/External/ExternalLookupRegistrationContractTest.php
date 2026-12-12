@@ -51,11 +51,11 @@ test('external lookup visits owners registered by an earlier ownership callback 
     $middle = new LookupContainer(static function () use ($di, $last): bool {
         $di->addContainer($last);
         return false;
-    });
+    }, 'declined-middle');
     $first = new LookupContainer(static function () use ($di, $middle): bool {
         $di->addContainer($middle);
         return false;
-    });
+    }, 'declined-first');
     $di->addContainer($first);
 
     $result = $availability ? $di->has('entry') : $di->get('entry');
@@ -92,7 +92,7 @@ test('a newly registered ownership failure releases the outer lookup guard for r
     $first = new LookupContainer(static function () use ($di, $owner): bool {
         $di->addContainer($owner);
         return false;
-    });
+    }, 'declined-first');
     $di->addContainer($first);
 
     try {
@@ -112,7 +112,7 @@ test('a suspended external lookup observes new owners when its ownership callbac
     $first = new LookupContainer(static function (): bool {
         Fiber::suspend('inspecting');
         return false;
-    });
+    }, 'declined-first');
     $di->addContainer($first);
     $lookup = new Fiber(static fn(): mixed => $availability ? $di->has('entry') : $di->get('entry'));
 
