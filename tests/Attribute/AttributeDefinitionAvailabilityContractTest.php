@@ -50,18 +50,28 @@ test('attribute definition fallback preserves missing names and loader failures'
     /** @var class-string $class */
     $class = __NAMESPACE__ . '\\UnavailableAttribute_' . bin2hex(random_bytes(5));
     $attempts = 0;
-    $loader = static function (string $requested) use ($class, $throws, &$attempts): void {
+    $failure = new LogicException('Fallback autoload failed.');
+    $loader = static function (string $requested) use ($class, $throws, $failure, &$attempts): void {
         if ($requested === $class && ++$attempts === 2 && $throws) {
-            throw new LogicException('Fallback autoload failed.');
+            throw $failure;
         }
     };
     spl_autoload_register($loader);
 
     try {
-        expect(fn() => definitionFor($kind, $class))->toThrow(
-            $throws ? LogicException::class : InvalidConfigurationException::class,
-            $throws ? 'Fallback autoload failed.' : 'is not available.',
-        );
+        try {
+            definitionFor($kind, $class);
+            \PHPUnit\Framework\Assert::fail('Expected attribute definition to reject the unavailable name.');
+        } catch (LogicException | InvalidConfigurationException $actual) {
+            if ($throws) {
+                expect($actual)->toBe($failure)
+                    ->and($actual->getMessage())->toBe('Fallback autoload failed.');
+            } else {
+                expect($actual)->toBeInstanceOf(InvalidConfigurationException::class)
+                    ->and($actual->getMessage())->toContain('is not available.')
+                    ->and($actual->getMessage())->toContain($class);
+            }
+        }
         expect($attempts)->toBe(2);
     } finally {
         spl_autoload_unregister($loader);
