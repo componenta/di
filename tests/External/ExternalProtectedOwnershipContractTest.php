@@ -448,6 +448,7 @@ test('lookups stop external inspection when an earlier provider retargets an ali
     $result = $availability ? $container->has('lookup') : $container->get('lookup');
 
     expect($result)->toBe($availability ? true : $config)
+        ->and($container->get('lookup'))->toBe($config)
         ->and($earlier->queries)->toBe(['lookup'])
         ->and($later->queries)->toBe([]);
 })->with(['get' => false, 'has' => true])
