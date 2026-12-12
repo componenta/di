@@ -228,7 +228,8 @@ test('deferred factory resolution preserves caller references and looks up the c
     expect($second)->toEqual(new Product($replacement, 'create', 'replacement'))
         ->and($second->owner)->toBe($replacement)
         ->and($second)->not->toBe($first)
-        ->and($ownerId)->toBe('factory.owner');
+        ->and($ownerId)->toBe('factory.owner')
+        ->and($method)->toBe('create');
 });
 
 test('deferred factory admission snapshots its service id and method before cold and warm resolution', function (bool $warm): void {
