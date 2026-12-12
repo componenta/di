@@ -185,11 +185,14 @@ test('transforming a provider-owned property does not materialize unused context
     }
     [$container, $runtime] = builder($uncached)->assemble();
 
-    $entry = $runtime->objects->create($class, resolveParameters: static function (): never {
+    $parametersRequested = false;
+    $entry = $runtime->objects->create($class, resolveParameters: static function () use (&$parametersRequested): never {
+        $parametersRequested = true;
         throw new \LogicException('The provider supplies the value without reading the public parameter bag.');
     });
 
     expect(get_object_vars($entry))->toBe(['role' => $transform ? 'transform:trusted value' : 'cast:trusted value'])
+        ->and($parametersRequested)->toBeFalse()
         ->and(State::$values)->toBe(['trusted value'])
         ->and(State::$prepared)->toBe(1)
         ->and(State::$casterNames)->toBe($transform ? [] : ['role']);
