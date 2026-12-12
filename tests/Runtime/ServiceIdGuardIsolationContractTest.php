@@ -15,11 +15,16 @@ use function Componenta\DI\Tests\Support\container;
 test('opaque service ids cannot collide with the presence-check guard', function (): void {
     $container = container();
     $container->set('ready', true);
+    $observed = null;
     $container->set("\0has:ready", Definition::factory(
-        static fn(ContainerValue $context): bool => $context->has('ready'),
+        static function (ContainerValue $context) use (&$observed): bool {
+            $observed = $context->has('ready');
+            return $observed;
+        },
     ));
 
-    expect($container->get("\0has:ready"))->toBeTrue();
+    expect($container->get("\0has:ready"))->toBeTrue()
+        ->and($observed)->toBeTrue();
 });
 
 test('opaque service ids cannot collide with the external-lookup guard', function (): void {
@@ -38,11 +43,16 @@ test('opaque service ids cannot collide with the external-lookup guard', functio
             return 'external-ready';
         }
     });
+    $observed = null;
     $container->set("\0external:ready", Definition::factory(
-        static fn(ContainerValue $context): mixed => $context->get('ready'),
+        static function (ContainerValue $context) use (&$observed): mixed {
+            $observed = $context->get('ready');
+            return $observed;
+        },
     ));
 
-    expect($container->get("\0external:ready"))->toBe('external-ready');
+    expect($container->get("\0external:ready"))->toBe('external-ready')
+        ->and($observed)->toBe('external-ready');
 });
 
 test('external ownership callbacks can check distinct opaque ids without colliding across lookup operations', function (string $requested, string $inspected): void {
