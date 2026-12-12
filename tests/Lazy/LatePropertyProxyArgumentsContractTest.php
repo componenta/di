@@ -235,6 +235,7 @@ test('late property Proxy materializes valid native arguments once per phase bef
             ->and(Trace::$products)->toBe($attempt - 1)
             ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue()
             ->and($owner->product->value)->toBe('ready')
+            ->and(new ReflectionClass(Product::class)->initializeLazyObject($owner->product))->not->toBe($owner->product)
             ->and($owner->product->source)->toBe($make ? 'make' : 'default')
             ->and(Trace::$products)->toBe($attempt);
     }
@@ -274,6 +275,7 @@ test('Make and Proxy on a parameter evaluate the class argument once per invocat
             ->and(Trace::$products)->toBe($attempt - 1)
             ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($product))->toBeTrue()
             ->and($product->value)->toBe('ready')
+            ->and(new ReflectionClass(Product::class)->initializeLazyObject($product))->not->toBe($product)
             ->and($product->source)->toBe('make')
             ->and(Trace::$products)->toBe($attempt);
     }
@@ -316,6 +318,7 @@ test('constructor policies revealed by a late property Proxy argument fail befor
             ->and(Trace::$products)->toBe(0)
             ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue()
             ->and($owner->product->value)->toBe('ready')
+            ->and(new ReflectionClass(Product::class)->initializeLazyObject($owner->product))->not->toBe($owner->product)
             ->and($owner->product->value)->toBe('ready')
             ->and(Trace::$products)->toBe(1)
             ->and(Trace::$constructors)->toBe(0);
