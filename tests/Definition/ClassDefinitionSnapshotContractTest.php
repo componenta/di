@@ -11,6 +11,8 @@ use Componenta\DI\Tests\Support\ContainerBuilder;
 use LogicException;
 use PHPUnit\Framework\Assert;
 
+use function Componenta\DI\Tests\Support\runPhpFixture;
+
 final class Product
 {
     public string $method = '';
@@ -78,24 +80,14 @@ test('class definition descriptors own constructor arguments and method calls be
 
 test('cold class definition creation captures nested references before internal autoloading', function (): void {
     $root = dirname(__DIR__, 2);
-    $process = proc_open([
-        PHP_BINARY,
-        '-n',
+    $result = runPhpFixture(
         $root . '/tests/Fixtures/ClassDefinitionCold.php',
         $root . '/vendor/autoload.php',
-    ], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-    if (!is_resource($process)) {
-        throw new LogicException('Could not start the cold class definition fixture.');
-    }
-    fclose($pipes[0]);
-    $stdout = stream_get_contents($pipes[1]);
-    fclose($pipes[1]);
-    $stderr = stream_get_contents($pipes[2]);
-    fclose($pipes[2]);
+    );
 
-    expect(proc_close($process))->toBe(0, $stdout . $stderr)
-        ->and($stderr)->toBe('')
-        ->and(json_decode($stdout, true, flags: JSON_THROW_ON_ERROR))->toBe([
+    expect($result['code'])->toBe(0, $result['stdout'] . $result['stderr'])
+        ->and($result['stderr'])->toBe('')
+        ->and(json_decode($result['stdout'], true, flags: JSON_THROW_ON_ERROR))->toBe([
             'autoloads' => 1,
             'caller' => 'rebound',
             'constructor' => 'selected',

@@ -8,7 +8,7 @@
 | `VirtualProxyFactoryInterface` | `makeProxy(string $class, callable $factory): object` | Создание виртуального заместителя; фабрика получает заместитель и возвращает основной объект по мере необходимости. |
 | `ProxyFactoryInterface` | Объединяет оба интерфейса | Поддержка двух способов отложенного создания. |
 | `ProxyFactory` | `makeLazy()`, `makeProxy()` | Стандартная реализация на основе `ReflectionClass::newLazyGhost()` и `newLazyProxy()`. |
-| `LazyServiceFactoryInterface` | `lazy(ContainerInterface $container, ProxyFactoryInterface $proxyFactory, array $context = []): object` | Передача прикладной фабрике управления собственным объектом с отложенной инициализацией. |
+| `LazyServiceFactoryInterface` | `lazy(ContainerValue $container, ProxyFactoryInterface $proxyFactory, array $context = []): object` | Передача прикладной фабрике управления собственным объектом с отложенной инициализацией. |
 
 В следующих примерах используется класс `Catalog` из [руководства](../guide/lazy-objects.md).
 
@@ -36,14 +36,14 @@ $proxy = $container->makeProxy(
 
 ```php
 use Componenta\Config\ConfigProvider;
+use Componenta\Config\ContainerValue;
 use Componenta\DI\LazyServiceFactoryInterface;
 use Componenta\DI\ProxyFactoryInterface;
-use Psr\Container\ContainerInterface;
 
 final class CatalogFactory implements LazyServiceFactoryInterface
 {
     public function lazy(
-        ContainerInterface $container,
+        ContainerValue $container,
         ProxyFactoryInterface $proxyFactory,
         array $context = [],
     ): object {

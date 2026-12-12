@@ -11,7 +11,7 @@ public function createWithTargetedAttributeDiscovery(Config $config, DependencyD
 
 Оба метода принимают `Componenta\Config\Config` и `Componenta\Config\DependencyDefinitions` и возвращают `Componenta\Config\ContainerValue`. Его публичное свойство `container` доступно только для чтения, объявлено с типом `Psr\Container\ContainerInterface` и при создании этой фабрикой содержит `Componenta\DI\Container`; свойство `config` содержит переданный `Config`. Второй метод ограничивает проверку загрузки классов атрибутов объявлениями текущей цели. Это альтернативный способ обнаружения атрибутов.
 
-Метод `ContainerValue::get(string $id, ?string $type = null): mixed` передаёт запрос контейнеру и при указании типа проверяет соответствие результата этому классу или интерфейсу. При несоответствии возникает `Componenta\Config\Exception\InvalidContainerValueException`. Второй параметр относится к `ContainerValue`, а не к `Container::get()`. Полный API обёртки, включая `find()`, описан в [справочнике Config 4](https://github.com/componenta/config/blob/v4.0.0/README.md#container-helpers) (на английском).
+`ContainerValue::get(string $id): mixed` передаёт запрос контейнеру. Метод `service(string $id, ?string $type = null): object` проверяет результат по типу `$type`. По умолчанию тип задаёт `$id`. При несовпадении возникает `Componenta\Config\Exception\InvalidContainerValueException`. Метод `findService()` возвращает `null` для отсутствующей записи и проверяет тип зарегистрированной службы по тем же правилам. Подробнее в [справочнике Config](https://github.com/componenta/config/blob/6fbdf331bb095c781bf94c9d052bbe91872efcfb/README.md#container-helpers).
 
 ## Container
 

@@ -60,12 +60,17 @@ final class ConfigThenCastPropertyDto
 
 abstract class RequestSourceFixtures extends TestCase
 {
-    public static function unreadableRequest(): ServerRequestInterface
+    /** @param list<string> $reads */
+    public static function unreadableRequest(array &$reads): ServerRequestInterface
     {
         $request = self::createStub(ServerRequestInterface::class);
         $failure = new LogicException('Conflicting request sources must fail before reading the request.');
-        $request->method('getQueryParams')->willThrowException($failure);
-        $request->method('hasHeader')->willThrowException($failure);
+        foreach (['getQueryParams', 'hasHeader'] as $method) {
+            $request->method($method)->willReturnCallback(static function () use (&$reads, $method, $failure): never {
+                $reads[] = $method;
+                throw $failure;
+            });
+        }
         return $request;
     }
 }
@@ -104,7 +109,8 @@ test('composition ordering runs value providers before transformers regardless o
 });
 
 test('incompatible parameter value sources fail composition before resolution', function (): void {
-    $request = RequestSourceFixtures::unreadableRequest();
+    $reads = [];
+    $request = RequestSourceFixtures::unreadableRequest($reads);
 
     expect(fn() => composedParameterContainer()->make(
         ConflictingRequestSourcesDto::class,
@@ -114,6 +120,7 @@ test('incompatible parameter value sources fail composition before resolution', 
         'accepts at most 1 attribute(s) with capability ' . ValueProvider::class
             . '; found #[' . QueryParam::class . '], #[' . Header::class . '].',
     );
+    expect($reads)->toBe([]);
 });
 
 test('attribute composition transforms explicit caller input', function (): void {

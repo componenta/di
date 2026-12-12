@@ -11,7 +11,6 @@ use Componenta\DI\ProxyFactoryInterface;
 use Componenta\DI\Tests\Support\ContainerBuilder;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Assert;
-use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ServerRequestInterface;
 
 final readonly class AuditMappedFactoryDto
@@ -34,14 +33,14 @@ final readonly class AuditLazyProduct
 
 final class AuditLazyFactory implements LazyServiceFactoryInterface
 {
-    public ?ContainerInterface $seenContainer = null;
+    public ?ContainerValue $seenContainer = null;
     /** @var array<string|int,mixed> */
     public array $seenContext = [];
     public int $calls = 0;
     public int $initializations = 0;
 
     public function lazy(
-        ContainerInterface $container,
+        ContainerValue $container,
         ProxyFactoryInterface $proxyFactory,
         array $context = [],
     ): object {
@@ -59,7 +58,7 @@ final class AuditLazyFactory implements LazyServiceFactoryInterface
         });
     }
 
-    public function __invoke(ContainerInterface $container): object
+    public function __invoke(ContainerValue $container): object
     {
         throw new \RuntimeException('Lazy factory must use lazy().');
     }

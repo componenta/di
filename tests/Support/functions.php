@@ -65,6 +65,19 @@ function fixtureInstance(mixed $value, string $type): object
     return $value;
 }
 
+/**
+ * Runs an isolated PHP fixture, including cases with expected engine failures.
+ *
+ * @return array{code:int,stdout:string,stderr:string}
+ */
+function runPhpFixture(string ...$arguments): array
+{
+    $process = new Process([PHP_BINARY, '-n', ...$arguments], timeout: 30.0);
+    $code = $process->run();
+
+    return ['code' => $code, 'stdout' => $process->getOutput(), 'stderr' => $process->getErrorOutput()];
+}
+
 /** @return array<array-key, mixed> */
 function runContainerFixture(string $fixture, string ...$arguments): array
 {

@@ -15,7 +15,7 @@ use function Componenta\DI\Internal\snapshot_callable_slots;
  *
  * @example
  * ```php
- * new FactoryDefinition(fn(ContainerValue $c, array $params) => new Service($c->container->get(Dep::class)))
+ * new FactoryDefinition(fn(ContainerValue $c, array $params) => new Service($c->service(Dep::class)))
  * ```
  */
 final readonly class FactoryDefinition implements DefinitionInterface

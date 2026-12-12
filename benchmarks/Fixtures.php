@@ -96,7 +96,7 @@ final class Fixtures
             ConfigKey::FACTORIES => [
                 'bench.factory' => Definition::factory(
                     static fn(ContainerValue $context, array $params): Product => new Product(
-                        $context->get(Leaf::class, Leaf::class),
+                        $context->service(Leaf::class),
                         $params['number'] ?? 7,
                     ),
                 ),

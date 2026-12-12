@@ -71,7 +71,7 @@ it('keeps shared instances when a factory mutates an unrelated registration', fu
         ConfigKey::FACTORIES => [
             'service' => static function (\Componenta\Config\ContainerValue $container) use (&$calls): object {
                 ++$calls;
-                $container->get(\Componenta\DI\Container::class, \Componenta\DI\Container::class)->set('unrelated', 'value');
+                $container->service(\Componenta\DI\Container::class)->set('unrelated', 'value');
                 return new \stdClass();
             },
         ],

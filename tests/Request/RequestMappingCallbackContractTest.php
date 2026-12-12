@@ -353,6 +353,7 @@ test('custom callback mappers use the registered handler with one configuration 
     Closure $definition,
     Closure $target,
     array $events,
+    bool $fromAttribute,
 ): void {
     $container = profileBuilder()
         ->addAttributeDefinition($definition)
@@ -361,8 +362,8 @@ test('custom callback mappers use the registered handler with one configuration 
     foreach ([['Ada', 'Lovelace'], ['Grace', 'Hopper']] as [$given, $family]) {
         $data = ['given' => $given, 'family' => $family];
         $request = (new ServerRequest('GET', '/profiles'))
-            ->withQueryParams($data)
-            ->withAttribute('profile-input', $data);
+            ->withQueryParams($fromAttribute ? ['given' => 'Wrong', 'family' => 'Query'] : $data)
+            ->withAttribute('profile-input', $fromAttribute ? $data : ['given' => 'Wrong', 'family' => 'Attribute']);
         $profile = $container->call($target, [ServerRequestInterface::class => $request]);
         if (!$profile instanceof Profile) {
             throw new LogicException('Expected the custom mapper to create a readonly profile.');
@@ -378,10 +379,12 @@ test('custom callback mappers use the registered handler with one configuration 
         static fn(Container $container): AttributeDefinition => callbackDefinition(ObservableMapper::class, $container),
         static fn(#[ObservableMapper] Profile $profile): Profile => $profile,
         ['callback configuration', 'caster provider', 'extract', 'transform'],
+        false,
     ],
     'independent readonly mapper with a stored property' => [
         static fn(Container $container): AttributeDefinition => callbackDefinition(ReadonlyMapper::class, $container),
         static fn(#[ReadonlyMapper] Profile $profile): Profile => $profile,
         [],
+        true,
     ],
 ]);
