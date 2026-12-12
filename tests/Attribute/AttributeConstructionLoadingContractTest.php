@@ -21,10 +21,11 @@ use ReflectionClass;
 final class LoadProxyAliasArgument
 {
     public static int $constructions = 0;
+    public readonly int $generation;
 
     public function __construct(string $alias)
     {
-        ++self::$constructions;
+        $this->generation = ++self::$constructions;
         if (!class_exists($alias, false)) {
             class_alias(Proxy::class, $alias);
         }
@@ -90,6 +91,7 @@ test('attributes loaded by Make arguments apply immediately without constructing
             ->and(ArgumentLoadedProxyProduct::$constructions)->toBe($iteration - 1)
             ->and(LoadProxyAliasArgument::$constructions)->toBe($iteration)
             ->and($product->argument)->toBeInstanceOf(LoadProxyAliasArgument::class)
+            ->and($product->argument->generation)->toBe($iteration)
             ->and(ArgumentLoadedProxyProduct::$constructions)->toBe($iteration);
     }
 })->with(['parameter' => false, 'property' => true]);
