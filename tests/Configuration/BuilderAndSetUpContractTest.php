@@ -22,7 +22,7 @@ final class SetUpDependency {}
 
 #[SetUp('configure', [
     'name' => new ConfigAttribute('name'),
-    'dependency' => new EntryId(SetUpDependency::class),
+    'dependency' => new EntryId('setup.dependency'),
     'flag' => new Env('FEATURE_FLAG', 'fallback'),
     'runtimeFlag' => new EnvironmentEntry('FEATURE_FLAG', 'fallback'),
     'port' => new Env('PORT', 8080),
@@ -68,16 +68,18 @@ test('SetUp resolves current config v3 and DI value descriptors with target type
         'PORT' => '9001',
         'DEBUG' => 'yes',
     ]);
+    $dependency = new SetUpDependency();
     $container = ContainerBuilder::configure(new Config(
         ['name' => 'configured'],
         $environment,
-    ))->build();
+    ))->addService('setup.dependency', $dependency)->build();
 
     $entry = $container->make(SetUpContractTarget::class);
     Assert::assertInstanceOf(SetUpContractTarget::class, $entry);
 
     expect($entry->name)->toBe('configured')
         ->and($entry->dependency)->toBeInstanceOf(SetUpDependency::class)
+        ->and($entry->dependency)->toBe($dependency)
         ->and($entry->flag)->toBe('enabled')
         ->and($entry->runtimeFlag)->toBe('enabled')
         ->and($entry->port)->toBe(9001)
