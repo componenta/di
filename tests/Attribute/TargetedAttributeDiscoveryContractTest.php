@@ -62,7 +62,7 @@ test('the targeted mode confines an optional loader failure to the target that u
     try {
         expect($container->has(IndependentFeature::class))->toBeTrue()
             ->and($container->make(IndependentFeature::class))->toBeInstanceOf(IndependentFeature::class)
-            ->and($container->get(IndependentFeature::class))->toBeInstanceOf(IndependentFeature::class)
+            ->and($independent = $container->get(IndependentFeature::class))->toBeInstanceOf(IndependentFeature::class)
             ->and($container->call(static fn(): string => 'healthy'))->toBe('healthy')
             ->and($loads)->toBe(0);
 
@@ -75,6 +75,10 @@ test('the targeted mode confines an optional loader failure to the target that u
                 ->and($failure->getMessage())->toContain($cause->getMessage())
                 ->and($loads)->toBe(1);
         }
+        expect($container->get(IndependentFeature::class))->toBe($independent)
+            ->and($container->make(IndependentFeature::class))->toBeInstanceOf(IndependentFeature::class)
+            ->and($container->call(static fn(): string => 'still healthy'))->toBe('still healthy')
+            ->and($loads)->toBe(1);
     } finally {
         spl_autoload_unregister($loader);
     }
