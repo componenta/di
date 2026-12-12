@@ -431,6 +431,8 @@ test('native and explicit factory argument passing retain their reference behavi
 
     expect($container->call(new PreparedCallable(static fn(string $label): string => $label), $arguments))->toBe('original')
         ->and($label)->toBe('original')
+        ->and($container->call(new PreparedCallable([new MagicInputTarget(), 'dispatch']), $arguments))->toBe('original')
+        ->and($label)->toBe('original')
         ->and($container->call([new MagicInputTarget(), 'dispatch'], $arguments))->toBe('original')
         ->and($label)->toBe('native magic');
     (new CallableInvoker())->call(static function (string &$label): void {
