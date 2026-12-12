@@ -19,6 +19,8 @@ use PHPUnit\Framework\Assert;
     'runtimePort' => new EnvironmentEntry('RUNTIME_PORT'),
     'debug' => new Env('DEBUG'),
     'runtimeDebug' => new EnvironmentEntry('RUNTIME_DEBUG'),
+    'sameKeyPort' => new EnvironmentEntry('PORT'),
+    'sameKeyDebug' => new EnvironmentEntry('DEBUG'),
 ])]
 final class SetUpEnvironmentTarget
 {
@@ -26,17 +28,23 @@ final class SetUpEnvironmentTarget
     public int $runtimePort = 0;
     public bool $debug;
     public bool $runtimeDebug;
+    public int $sameKeyPort;
+    public bool $sameKeyDebug;
 
     public function configure(
         int $port,
         int $runtimePort,
         bool $debug,
         bool $runtimeDebug,
+        int $sameKeyPort,
+        bool $sameKeyDebug,
     ): void {
         $this->port = $port;
         $this->runtimePort = $runtimePort;
         $this->debug = $debug;
         $this->runtimeDebug = $runtimeDebug;
+        $this->sameKeyPort = $sameKeyPort;
+        $this->sameKeyDebug = $sameKeyDebug;
     }
 }
 
@@ -73,6 +81,8 @@ test('SetUp resolves typed environment descriptors through the public runtime fa
         ->and($entry->runtimePort)->toBe($expectedRuntimePort)
         ->and($entry->debug)->toBe($expectedDebug)
         ->and($entry->runtimeDebug)->toBe($expectedRuntimeDebug)
+        ->and($entry->sameKeyPort)->toBe($expectedPort)
+        ->and($entry->sameKeyDebug)->toBe($expectedDebug)
         ->and($container->get(Config::class))->toBe($config)
         ->and($container->get(Environment::class))->toBe($environment);
 })->with([
