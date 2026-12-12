@@ -71,7 +71,8 @@ test('a deferred initializer is affected only by a notification for an already r
     $provider->entries = ['source' => 'external', 'feature' => 'enabled', 'unrelated' => 'lease'];
     $di->addContainer($provider);
     $deferred = $di->get(LazyProduct::class);
-    $provider->onHas = static function (string $id) use ($di, $provider, $dependency, $changedId, $readBeforeChange): void {
+    $notified = false;
+    $provider->onHas = static function (string $id) use ($di, $provider, $dependency, $changedId, $readBeforeChange, &$notified): void {
         if ($id !== 'source') {
             return;
         }
@@ -81,6 +82,7 @@ test('a deferred initializer is affected only by a notification for an already r
         }
         unset($provider->entries[$changedId]);
         $di->notifyExternalEntriesChanged($provider, $changedId);
+        $notified = true;
         if (!$readBeforeChange) {
             expect($di->has($dependency))->toBeFalse();
         }
@@ -91,6 +93,7 @@ test('a deferred initializer is affected only by a notification for an already r
         expect(static fn(): string => $deferred->value)->toThrow(ResolutionException::class, 'external dependency lookup is incomplete');
     }
     expect($deferred->value)->toBe('external')
+        ->and($notified)->toBeTrue()
         ->and($di->get(LazyProduct::class))->toBe($deferred);
 })->with([
     'reads core before an unrelated change' => [Config::class, 'unrelated', true],
@@ -122,6 +125,7 @@ test('a notified ownership lookup cannot share its pre-notification fallback', f
     $provider = new Provider();
     $di->addContainer($provider);
     $previouslyShared = $di->get('previously.shared');
+    expect($previouslyShared)->toEqual(new Product('local'));
     $provider->onHas = static function (string $id) use ($provider): void {
         if ($id === 'source') {
             $provider->onHas = null;
@@ -230,9 +234,16 @@ test('a provider retrieval uses the mutation state of its observed nested read f
     $di->addContainer($provider);
     $shared = $di->get('previously.shared');
     expect($shared)->toEqual(new Product('before'));
-    $deferred = $consumer === 'consumer' ? null : $di->get($consumer);
-    if ($deferred !== null && !$deferred instanceof LazyProduct && !$deferred instanceof ProxyProduct) {
-        throw new LogicException('Expected a deferred product.');
+    $expectedType = match ($consumer) {
+        'consumer' => Product::class,
+        LazyProduct::class => LazyProduct::class,
+        ProxyProduct::class => ProxyProduct::class,
+        default => throw new LogicException('Expected a known consumer.'),
+    };
+    $deferred = null;
+    if ($expectedType !== Product::class) {
+        $deferred = $di->get($consumer);
+        Assert::assertInstanceOf($expectedType, $deferred);
     }
     $provider->pause = true;
     $fiber = new Fiber(static fn(): mixed => $deferred === null ? $di->get('consumer') : $deferred->value);
@@ -266,9 +277,7 @@ test('a provider retrieval uses the mutation state of its observed nested read f
     $current = $di->get($consumer);
     expect($di->get('source'))->toBe($affected ? 'after' : 'before')
         ->and($di->get('previously.shared'))->toBe($shared);
-    if (!$current instanceof Product && !$current instanceof LazyProduct && !$current instanceof ProxyProduct) {
-        throw new LogicException('Expected the selected product.');
-    }
+    Assert::assertInstanceOf($expectedType, $current);
     expect($current->value)->toBe($affected ? 'after' : 'before')
         ->and($di->get($consumer))->toBe($current);
     if ($deferred !== null) {

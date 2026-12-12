@@ -70,6 +70,7 @@ test('registration ownership probes allow nested lookups without reentering an e
     $state = new class () {
         public bool $armed = false;
         public bool $insideProbe = false;
+        public bool $reentered = false;
         /** @var list<mixed> */
         public array $nested = [];
     };
@@ -78,6 +79,7 @@ test('registration ownership probes allow nested lookups without reentering an e
             return false;
         }
         if ($state->insideProbe) {
+            $state->reentered = true;
             throw new LogicException('The same ownership callback was entered recursively.');
         }
         $state->insideProbe = true;
@@ -96,7 +98,8 @@ test('registration ownership probes allow nested lookups without reentering an e
     $container->addContainer($candidate);
     $state->armed = false;
 
-    expect($state->nested)->not->toBeEmpty();
+    expect($state->reentered)->toBeFalse()
+        ->and($state->nested)->not->toBeEmpty();
     foreach ($state->nested as $result) {
         expect($result)->toBe($read ? $local : true);
     }
@@ -194,6 +197,8 @@ test('a nested registration can change ownership that consulted the existing reg
         ->and($container->get('owner'))->toBe($introducesFeature ? $remote : $local)
         ->and($resolved)->toEqual(new Product($introducesFeature ? 'base:remote' : 'base:local'))
         ->and($container->get('entry'))->toBe($resolved);
+    expect($container->has($introducesFeature ? 'feature' : 'unrelated'))->toBeTrue()
+        ->and($container->get($introducesFeature ? 'feature' : 'unrelated'))->toBeTrue();
 })->with(['registration enables the earlier owner' => true, 'registration leaves ownership unchanged' => false]);
 
 test('an attached container caches its result only after its dependency has a complete route', function (bool $provisional): void {
@@ -294,18 +299,23 @@ test('a shared deferred object retries initialization after an incomplete extern
         })->build();
     $state = new class () {
         public bool $armed = false;
-        public bool $attempted = false;
+        public ?string $provisional = null;
+        public ?ResolutionException $failure = null;
         public LazyProduct|ProxyProduct|Product|null $entry = null;
     };
-    $container->addContainer(new OwnershipContainer(['source' => 'remote'], static function (string $id) use ($container, $type, $entryId, $state): bool {
+    $container->addContainer(new OwnershipContainer(['source' => 'remote'], static function (string $id) use ($container, $type, $state): bool {
         if ($id !== 'source') {
             return false;
         }
         if ($state->armed) {
             $state->armed = false;
             $entry = $state->entry ??= deferredProduct($container, $type);
-            expect(static fn(): string => $entry->value)->toThrow(ResolutionException::class, $entryId);
-            $state->attempted = true;
+            try {
+                /** @throws ResolutionException A native lazy property access can run the initializer. */
+                $state->provisional = $entry->value;
+            } catch (ResolutionException $failure) {
+                $state->failure = $failure;
+            }
         }
         return true;
     }));
@@ -316,7 +326,10 @@ test('a shared deferred object retries initialization after an incomplete extern
     $resolved = deferredProduct($container, $type);
 
     expect($source)->toBe('remote')
-        ->and($state->attempted)->toBeTrue()
+        ->and($state->provisional)->toBeNull()
+        ->and($state->failure)->toBeInstanceOf(ResolutionException::class)
+        ->and($state->failure?->getMessage())->toContain($entryId)
+        ->and($state->failure?->serviceId)->toBe($entryId)
         ->and($resolved)->toBe($state->entry)
         ->and($resolved->value)->toBe('remote');
 })->with([
@@ -594,6 +607,8 @@ test('a provider added during another dependency check can release an already in
         expect($container->get('entry'))->toBe($warm);
     }
     expect($checksDuringRegistration)->toBe($introducesFeature ? 1 : 0);
+    expect($container->has($introducesFeature ? 'feature' : 'unrelated'))->toBeTrue()
+        ->and($container->get($introducesFeature ? 'feature' : 'unrelated'))->toBeTrue();
 })->with(['registry-dependent owner releases the entry' => true, 'unrelated append preserves ownership' => false]);
 
 test('external registration refreshes a candidate answer that used an earlier registry', function (bool $mounted, ?bool $readByValue, bool $appendInsideProbe): void {
@@ -642,6 +657,8 @@ test('external registration refreshes a candidate answer that used an earlier re
     $container->addContainer($candidate);
 
     $checksDuringRegistration = $state->candidateChecks;
+    expect($container->has('feature'))->toBeTrue()
+        ->and($container->get('feature'))->toBeTrue();
     if ($readByValue !== null) {
         expect($container->get('owner'))->toBe($replacement)
             ->and($container->get('entry'))->toEqual(new Product('base:replacement'));
@@ -883,6 +900,7 @@ test('external registration stops inspecting ownership once nested work register
         public bool $armed = false;
         public bool $candidateInspected = false;
         public bool $completed = false;
+        public bool $reinspected = false;
         public ?OwnershipContainer $candidate = null;
         public ?Product $warmed = null;
     };
@@ -901,6 +919,7 @@ test('external registration stops inspecting ownership once nested work register
         'candidate.entry' => 'registered',
     ], static function (string $id) use ($state, $complete, $completion): bool {
         if ($state->completed && ($id === 'owner' || $id === 'other.owner')) {
+            $state->reinspected = true;
             throw new LogicException('Completed nested registration must not repeat candidate inspection.');
         }
         if ($id === 'owner') {
@@ -915,6 +934,7 @@ test('external registration stops inspecting ownership once nested work register
     $state->candidate = $candidate;
     $observer = new OwnershipContainer(['owner' => $selected], static function (string $id) use ($state, $complete, $completion): bool {
         if ($state->completed && ($id === 'owner' || $id === 'other.owner')) {
+            $state->reinspected = true;
             throw new LogicException('Completed nested registration must not repeat existing-owner inspection.');
         }
         if ($id !== 'owner') {
@@ -939,6 +959,7 @@ test('external registration stops inspecting ownership once nested work register
     $container->addContainer($candidate);
 
     expect($state->completed)->toBeTrue()
+        ->and($state->reinspected)->toBeFalse()
         ->and($state->warmed)->toEqual(new Product('base:selected'))
         ->and($container->get('entry'))->toBe($state->warmed)
         ->and($container->get('other'))->toBe($unaffected)
