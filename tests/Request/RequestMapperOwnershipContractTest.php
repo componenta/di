@@ -77,9 +77,21 @@ test('request defaults isolate aliases between calls while preserving the local 
 
     Assert::assertIsArray($second['primary']);
     Assert::assertIsArray($second['primary']['option']);
+    Assert::assertIsArray($second['primary']['option']['next']);
+    Assert::assertIsArray($second['mirror']);
+    Assert::assertIsArray($second['mirror']['option']);
     expect($first['mirror']['option']['label'])->toBe('first result')
         ->and($second['primary']['option']['label'])->toBe('configured')
         ->and($second['primary']['option']['object'])->toBe($object)
+        ->and($second['mirror']['option']['label'])->toBe('configured')
+        ->and($second['mirror']['option']['object'])->toBe($object)
+        ->and($branch['label'])->toBe('caller label');
+
+    $second['primary']['option']['next']['label'] = 'second result';
+    expect($second['primary']['option']['label'])->toBe('second result')
+        ->and($second['mirror']['option']['label'])->toBe('second result')
+        ->and($first['primary']['option']['label'])->toBe('first result')
+        ->and($first['mirror']['option']['label'])->toBe('first result')
         ->and($branch['label'])->toBe('caller label');
 });
 
