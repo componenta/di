@@ -317,7 +317,30 @@ test('afterMap does not implicitly transport the current request into suffix att
         ->and($called)->toBeFalse();
 });
 
-test('afterMap rejects non-array output before calling the DTO factory', function (Closure $callback): void {
+test('afterMap rejects non-array output before calling the DTO factory', function (string $mode): void {
+    $called = false;
+    $callback = match ($mode) {
+        'scalar' => static function (array $data) use (&$called): int {
+            $called = true;
+            return 1;
+        },
+        'DTO' => static function (array $data) use (&$called): Data {
+            $called = true;
+            return new Data('callback object');
+        },
+        'traversable' => static function (array $data) use (&$called): \ArrayIterator {
+            $called = true;
+            return new \ArrayIterator(['value' => 'input']);
+        },
+        'null' => static function (array $data) use (&$called): null {
+            $called = true;
+            return null;
+        },
+        'void' => static function (array $data) use (&$called): void {
+            $called = true;
+        },
+        default => throw new \LogicException('Unknown callback return type.'),
+    };
     $factoryCalls = 0;
     $container = builder(new MapRequest(afterMap: $callback))
         ->addFactory(Data::class, static function () use (&$factoryCalls): Data {
@@ -327,13 +350,14 @@ test('afterMap rejects non-array output before calling the DTO factory', functio
 
     expect(fn() => $container->call(static fn(#[Input] Data $data): Data => $data, [ServerRequestInterface::class => new ServerRequest('GET', '/')]))
         ->toThrow(ResolutionException::class, 'afterMap must return an array')
+        ->and($called)->toBeTrue()
         ->and($factoryCalls)->toBe(0);
 })->with([
-    'scalar' => [static fn(array $data): int => 1],
-    'DTO' => [static fn(array $data): Data => new Data('callback object')],
-    'traversable' => [static fn(array $data): \ArrayIterator => new \ArrayIterator(['value' => 'input'])],
-    'null' => [static fn(array $data): null => null],
-    'void' => [static function (array $data): void {}],
+    'scalar' => 'scalar',
+    'DTO' => 'DTO',
+    'traversable' => 'traversable',
+    'null' => 'null',
+    'void' => 'void',
 ]);
 
 test('afterMap preserves the distinct integer-key contracts of DTO and array targets', function (string $scenario): void {
