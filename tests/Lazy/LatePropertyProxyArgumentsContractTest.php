@@ -228,6 +228,7 @@ test('late property Proxy materializes valid native arguments once per phase bef
         expect(Trace::$events)->toBe($strategy === 'eager' ? $after : $before)
             ->and($owner->ready)->toBeTrue()
             ->and(Trace::$events)->toBe($after)
+            ->and(new ReflectionClass($owner)->initializeLazyObject($owner) === $owner)->toBe($strategy !== 'Proxy')
             ->and(Trace::$constructors)->toBe($attempt)
             ->and(Trace::$arguments)->toHaveCount(2 * $attempt)
             ->and(array_all(Trace::$arguments, static fn(WeakReference $reference): bool => $reference->get() === null))->toBeTrue()
