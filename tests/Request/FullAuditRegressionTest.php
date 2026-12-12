@@ -79,7 +79,10 @@ test('request validation provider added after an initial miss is observed withou
     );
 
     $validator = $this->createMock(ValidatorInterface::class);
-    $validator->expects($this->once())->method('validate')->willReturn(true);
+    $validator->expects($this->once())
+        ->method('validate')
+        ->with($this->identicalTo(['value' => 'second']))
+        ->willReturn(true);
     $provider = new class ($validator) implements ValidationProviderInterface {
         public function __construct(private readonly ValidatorInterface $validator) {}
 

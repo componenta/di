@@ -110,8 +110,13 @@ test('conflicting request sources retain the key and both source names in their 
     $mapper = new MapRequest(sources: [RequestDataSource::Query, RequestDataSource::Cookies]);
     $request = (new ServerRequest('GET', '/'))->withQueryParams(['key' => 'first'])->withCookieParams(['key' => 'second']);
 
-    expect(fn() => $mapper->extract($request))->toThrow(
-        RequestDataConflictException::class,
-        'Request data key "key" is present in both query string and cookies with different values.',
-    );
+    try {
+        $mapper->extract($request);
+        \PHPUnit\Framework\Assert::fail('Expected conflicting query and cookie values.');
+    } catch (RequestDataConflictException $error) {
+        expect($error->getMessage())->toBe('Request data key "key" is present in both query string and cookies with different values.')
+            ->and($error->key)->toBe('key')
+            ->and($error->existingSource)->toBe('query string')
+            ->and($error->incomingSource)->toBe('cookies');
+    }
 });
