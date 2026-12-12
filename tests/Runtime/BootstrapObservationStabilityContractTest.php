@@ -142,6 +142,10 @@ test('bootstrap proof converges when a composition rule repeatedly resolves the 
         ],
     ], runtime: $runtime);
 
+    expect(SeedState::$constructions)->toBe(1)
+        ->and($observations->attempts)->toBeGreaterThan(0)
+        ->and($observations->completed)->toBe($observations->attempts);
+
     $cached = $di->get(Seed::class);
     expect($cached)->toBeInstanceOf(Seed::class)
         ->and($di->get(Seed::class))->toBe($cached)

@@ -59,16 +59,19 @@ final readonly class BootstrapConsumerHandler implements AttributeHandlerInterfa
 }
 
 it('rejects bootstrap dependencies created before their attribute extension is registered', function (): void {
+    $handler = null;
+    $factory = static function (Container $container) use (&$handler): AttributeDefinition {
+        $handler = fixtureInstance($container->get(BootstrapConsumerHandler::class), BootstrapConsumerHandler::class);
+        return new AttributeDefinition(BootstrapConsumer::class, $handler, [LifecycleHook::class]);
+    };
+
     expect(fn() => container([
         ConfigKey::ATTRIBUTE_DEFINITIONS => [
-            static fn(Container $container): AttributeDefinition => new AttributeDefinition(
-                BootstrapConsumer::class,
-                fixtureInstance($container->get(BootstrapConsumerHandler::class), BootstrapConsumerHandler::class),
-                [LifecycleHook::class],
-            ),
+            $factory,
             new AttributeDefinition(BootstrapReady::class, new BootstrapReadyHandler(), [LifecycleHook::class]),
         ],
     ]))->toThrow(InvalidConfigurationException::class, BootstrapDependency::class);
+    expect($handler)->toBeInstanceOf(BootstrapConsumerHandler::class);
 });
 
 final readonly class BootstrapConventionDependency
@@ -92,17 +95,21 @@ final class BootstrapConventionResolver implements \Componenta\DI\Resolver\Param
 }
 
 it('rejects bootstrap parameters consumed before an applicable earlier resolver is registered', function (): void {
+    $observed = null;
+    $factory = static function (ContainerInterface $container) use (&$observed): AttributeDefinition {
+        $observed = fixtureInstance($container->get(BootstrapConventionDependency::class), BootstrapConventionDependency::class)->bootstrapValue;
+        return new AttributeDefinition(BootstrapConsumer::class);
+    };
+
     expect(fn() => container([
         ConfigKey::ATTRIBUTE_DEFINITIONS => [
-            static function (ContainerInterface $container): AttributeDefinition {
-                $container->get(BootstrapConventionDependency::class);
-                return new AttributeDefinition(BootstrapConsumer::class);
-            },
+            $factory,
         ],
         ConfigKey::PARAMETER_RESOLVERS => [
             500 => new BootstrapConventionResolver(),
         ],
     ]))->toThrow(InvalidConfigurationException::class, BootstrapConventionDependency::class);
+    expect($observed)->toBe('fallback');
 });
 
 it('initializes bootstrap dependencies when their attribute extension is registered first', function (): void {
@@ -122,10 +129,11 @@ it('initializes bootstrap dependencies when their attribute extension is registe
 });
 
 it('permits a later resolver whose priority cannot intercept an already resolved parameter', function (): void {
+    $observed = null;
     $container = container([
         ConfigKey::ATTRIBUTE_DEFINITIONS => [
-            static function (ContainerInterface $container): AttributeDefinition {
-                $container->get(BootstrapConventionDependency::class);
+            static function (ContainerInterface $container) use (&$observed): AttributeDefinition {
+                $observed = $container->get(BootstrapConventionDependency::class);
                 return new AttributeDefinition(BootstrapConsumer::class);
             },
         ],
@@ -134,16 +142,19 @@ it('permits a later resolver whose priority cannot intercept an already resolved
         ],
     ]);
 
-    expect(fixtureInstance($container->get(BootstrapConventionDependency::class), BootstrapConventionDependency::class)->bootstrapValue)->toBe('fallback')
+    expect(fixtureInstance($observed, BootstrapConventionDependency::class)->bootstrapValue)->toBe('fallback')
+        ->and($container->get(BootstrapConventionDependency::class))->toBe($observed)
         ->and(fixtureInstance($container->make(BootstrapConventionDependency::class), BootstrapConventionDependency::class)->bootstrapValue)->toBe('fallback');
 });
 
 it('permits later extensions unrelated to bootstrap dependencies and metadata only inspection', function (): void {
+    $observed = null;
+    $available = null;
     $container = container([
         ConfigKey::ATTRIBUTE_DEFINITIONS => [
-            static function (ContainerInterface $container): AttributeDefinition {
-                $container->get(BootstrapConsumerHandler::class);
-                $container->has(BootstrapConventionDependency::class);
+            static function (ContainerInterface $container) use (&$observed, &$available): AttributeDefinition {
+                $observed = $container->get(BootstrapConsumerHandler::class);
+                $available = $container->has(BootstrapConventionDependency::class);
                 return new AttributeDefinition(BootstrapConsumer::class);
             },
         ],
@@ -152,7 +163,9 @@ it('permits later extensions unrelated to bootstrap dependencies and metadata on
         ],
     ]);
 
-    expect($container->get(BootstrapConsumerHandler::class))->toBeInstanceOf(BootstrapConsumerHandler::class)
+    expect($observed)->toBeInstanceOf(BootstrapConsumerHandler::class)
+        ->and($container->get(BootstrapConsumerHandler::class))->toBe($observed)
+        ->and($available)->toBeTrue()
         ->and(fixtureInstance($container->make(BootstrapConventionDependency::class), BootstrapConventionDependency::class)->bootstrapValue)->toBe('resolved');
 });
 
@@ -183,12 +196,15 @@ final class BootstrapParameterHandler implements \Componenta\DI\Resolver\Attribu
 }
 
 it('rejects constructor parameters resolved before their value attribute is registered', function (): void {
+    $observed = null;
+    $factory = static function (ContainerInterface $container) use (&$observed): AttributeDefinition {
+        $observed = fixtureInstance($container->get(BootstrapParameterDependency::class), BootstrapParameterDependency::class)->value;
+        return new AttributeDefinition(BootstrapConsumer::class);
+    };
+
     expect(fn() => container([
         ConfigKey::ATTRIBUTE_DEFINITIONS => [
-            static function (ContainerInterface $container): AttributeDefinition {
-                $container->get(BootstrapParameterDependency::class);
-                return new AttributeDefinition(BootstrapConsumer::class);
-            },
+            $factory,
             new AttributeDefinition(
                 BootstrapParameterValue::class,
                 new BootstrapParameterHandler(),
@@ -196,4 +212,5 @@ it('rejects constructor parameters resolved before their value attribute is regi
             ),
         ],
     ]))->toThrow(InvalidConfigurationException::class, BootstrapParameterDependency::class);
+    expect($observed)->toBe('fallback');
 });

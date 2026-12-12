@@ -7,6 +7,7 @@ namespace Componenta\DI\Internal;
 use Closure;
 use Componenta\Caster\CasterNotFoundException;
 use Componenta\Caster\CasterProviderInterface;
+use Componenta\Config\ValueType;
 use Componenta\DI\Internal\Resolver\Parameter\ParameterContextAccess;
 use Componenta\DI\Internal\Resolver\Parameter\VariadicArguments;
 use Componenta\DI\Resolver\Parameter\ParameterResolutionContext;
@@ -17,8 +18,10 @@ use InvalidArgumentException;
 use ReflectionClass;
 use ReflectionFunctionAbstract;
 use ReflectionMethod;
+use ReflectionNamedType;
 use ReflectionParameter;
 use ReflectionProperty;
+use ReflectionType;
 use Throwable;
 
 /**
@@ -137,6 +140,19 @@ function describe_attribute_target(
         ),
         default => $target->getName(),
     };
+}
+
+/** @internal */
+function env_value_type(?ReflectionType $type, bool $variadic = false): ValueType
+{
+    if ($variadic) {
+        return ValueType::Array;
+    }
+    if (!$type instanceof ReflectionNamedType) {
+        return ValueType::Mixed;
+    }
+
+    return ValueType::tryFrom($type->getName()) ?? ValueType::Mixed;
 }
 
 /** @internal */

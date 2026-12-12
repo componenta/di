@@ -86,6 +86,13 @@ test('a retained test factory does not call its retirement callback after the op
     $observe = $retirement->callback(static function () use (&$calls): void {
         ++$calls;
     });
+    $retirement->during(static function () use ($observe): void {
+        $active = new RetiringFactory(new \stdClass(), $observe);
+        unset($active);
+    });
+    expect($calls)->toBe(1);
+
+    $calls = 0;
     $retained = new RetiringFactory(new \stdClass(), $observe);
     $failure = new LogicException('The operation failed before releasing the factory.');
 
@@ -179,9 +186,14 @@ test('a retired factory failure reports a committed definition after shared and 
         static fn(): Product => new Product('new'),
     ))));
 
-    expect($container->get('product'))->toEqual(new Product('new'))
-        ->and($container->get('product') === $old)->toBeFalse()
-        ->and($container->make('product'))->toEqual(new Product('new'))
+    $shared = $container->get('product');
+    expect($container->get('product'))->toBe($shared);
+    $fresh = $container->make('product');
+    expect($shared)->toEqual(new Product('new'))
+        ->and($shared)->not->toBe($old)
+        ->and($container->get('product'))->toBe($shared)
+        ->and($fresh)->toEqual(new Product('new'))
+        ->and($fresh)->not->toBe($shared)
         ->and($error)->toBeInstanceOf(MutationRetirementException::class);
     if (!$error instanceof MutationRetirementException) {
         throw new LogicException('Expected committed retirement failure.');
@@ -191,6 +203,16 @@ test('a retired factory failure reports a committed definition after shared and 
         ->and($error->getPrevious())->toBe($cause)
         ->and($error->getMessage())->toContain('committed');
 });
+
+function assertSourceFailure(?Throwable $error, Throwable $cause): void
+{
+    if (!$error instanceof MutationRetirementException) {
+        throw new LogicException('Expected committed cache retirement failure.');
+    }
+    expect($error->id)->toBe('source')
+        ->and($error->causes)->toBe([$cause])
+        ->and($error->getPrevious())->toBe($cause);
+}
 
 test('throwing cache wrapper retirement cannot leave a sibling alias with its old result', function (): void {
     $container = (new ContainerBuilder())
@@ -220,10 +242,7 @@ test('throwing cache wrapper retirement cannot leave a sibling alias with its ol
             ->and(wrapper($container, 'a')->source->label)->toBe('new')
             ->and(wrapper($container, 'b')->source->label)->toBe('new')
             ->and($error)->toBeInstanceOf(MutationRetirementException::class);
-        if (!$error instanceof MutationRetirementException) {
-            throw new LogicException('Expected committed cache retirement failure.');
-        }
-        expect($error->causes)->toBe([$cause]);
+        assertSourceFailure($error, $cause);
     } finally {
         Wrapper::$retire = null;
     }
@@ -297,7 +316,7 @@ function mutationScenario(string $kind): array
     $builder = (new ContainerBuilder())
         ->addService('source', new Product('old'))
         ->addService('next', new Product('new'))
-        ->addService('unrelated', new \stdClass())
+        ->addFactory('unrelated', static fn(): \stdClass => new \stdClass())
         ->addAlias('parent', 'source')
         ->addAlias('a', 'parent')
         ->addAlias('b', 'parent');
@@ -335,11 +354,16 @@ test('every registration mutation completes invalidation before retired wrappers
         $error = mutationFailure($mutate);
         expect($error)->toBeInstanceOf(MutationRetirementException::class)
             ->and($observed)->toHaveCount(2)
+            ->and($observed[0])->not->toBe($observed[1])
             ->and($observed[0]->source->label)->toBe('new')
             ->and($observed[1]->source->label)->toBe('new')
             ->and(wrapper($container, 'a'))->toBe($observed[0])
             ->and(wrapper($container, 'b'))->toBe($observed[1])
             ->and($container->get('unrelated'))->toBe($unrelated);
+        if ($kind === 'set' || $kind === 'alias') {
+            expect($observed[0]->name)->toBe('a')
+                ->and($observed[1]->name)->toBe('b');
+        }
         if (!$error instanceof MutationRetirementException) {
             throw new LogicException('Expected committed mutation.');
         }
@@ -387,6 +411,7 @@ test('a nested mutation from retirement remains current after the outer failure'
             ->and($entered)->toBeTrue()
             ->and(wrapper($container, 'a')->source->label)->toBe('nested')
             ->and(wrapper($container, 'b')->source->label)->toBe('nested');
+        assertSourceFailure($error, $cause);
     } finally {
         Wrapper::$retire = null;
     }
@@ -424,6 +449,7 @@ test('suspended retirement performs no later writes over a newer mutation', func
             ->and($latest[1]->source->label)->toBe('newest')
             ->and(wrapper($container, 'a'))->toBe($latest[0])
             ->and(wrapper($container, 'b'))->toBe($latest[1]);
+        assertSourceFailure($error, $cause);
     } finally {
         Wrapper::$retire = null;
         if ($fiber->isSuspended()) {

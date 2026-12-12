@@ -56,6 +56,8 @@ test('adding external containers preserves earlier providers and first-owner pre
     $second = new ExternalEntries(['second' => 'two', 'shared' => 'later']);
     $container->addContainer($first);
     $container->addContainer($second);
+    expect($container->get('shared'))->toBe('earlier');
+
     $container->addContainer($first);
 
     expect($container->get('first'))->toBe('one')
@@ -68,14 +70,16 @@ test('adding external containers preserves earlier providers and first-owner pre
 test('a service cycle inside a Fiber reports the complete chain and permits recovery', function (bool $fresh, bool $completedLeaf): void {
     $container = container();
     $attempts = 0;
-    $container->set('leaf', Definition::factory(static fn(): object => new \stdClass()));
+    $leaf = new \stdClass();
+    $resolvedLeaf = null;
+    $container->set('leaf', Definition::factory(static fn(): object => $leaf));
     $read = static fn(): mixed => $fresh ? $container->make('first') : $container->get('first');
-    $container->set('first', Definition::factory(static function () use ($container, $fresh, $completedLeaf, &$attempts): mixed {
+    $container->set('first', Definition::factory(static function () use ($container, $fresh, $completedLeaf, &$attempts, &$resolvedLeaf): mixed {
         if (++$attempts > 3) {
             throw new LogicException('The cycle was not detected.');
         }
         if ($completedLeaf) {
-            $fresh ? $container->make('leaf') : $container->get('leaf');
+            $resolvedLeaf = $fresh ? $container->make('leaf') : $container->get('leaf');
         }
         return $fresh ? $container->make('second') : $container->get('second');
     }));
@@ -94,7 +98,8 @@ test('a service cycle inside a Fiber reports the complete chain and permits reco
     if (!$exception instanceof CircularDependencyException) {
         throw new LogicException('Expected a circular dependency diagnostic.');
     }
-    expect($exception->chain)->toBe(['first', 'second', 'first']);
+    expect($exception->chain)->toBe(['first', 'second', 'first'])
+        ->and($resolvedLeaf)->toBe($completedLeaf ? $leaf : null);
 
     $replacement = new \stdClass();
     $container->set('second', Definition::factory(static fn(): object => $replacement));

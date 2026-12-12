@@ -6,6 +6,7 @@ namespace Componenta\DI\Resolver\Attribute\Handler;
 
 use Componenta\Config\Config;
 use Componenta\Config\Environment;
+use Componenta\Config\ValueType;
 use Componenta\DI\Attribute\Composition\AttributePlan;
 use Componenta\DI\Attribute\Env;
 use Componenta\DI\Exception\ResolutionException;
@@ -20,12 +21,11 @@ use Componenta\Stdlib\DefaultValue;
 use LogicException;
 use Psr\Container\ContainerExceptionInterface;
 use Psr\Container\ContainerInterface;
-use ReflectionNamedType;
 use ReflectionProperty;
-use ReflectionType;
 use Reflector;
 use Throwable;
 
+use function Componenta\DI\Internal\env_value_type;
 use function Componenta\DI\Internal\normalize_env_name;
 
 /** Handles #[Env] on parameters and properties. */
@@ -50,7 +50,7 @@ final class EnvHandler implements AttributeHandlerInterface, ParameterAttributeH
         try {
             return ParameterAttributeValue::resolved($this->resolveEnv(
                 envName: $attribute->name ?? normalize_env_name($target->name),
-                typeName: $target->variadic ? 'array' : self::typeName($target->type),
+                type: env_value_type($target->type, $target->variadic),
                 hasDefault: $attribute->default !== DefaultValue::None,
                 default: $attribute->default,
                 declaringContext: $target->declaringContext,
@@ -80,7 +80,7 @@ final class EnvHandler implements AttributeHandlerInterface, ParameterAttributeH
                 $target,
                 $this->resolveEnv(
                     envName: $attribute->name ?? normalize_env_name($target->getName()),
-                    typeName: self::typeName($target->getType()),
+                    type: env_value_type($target->getType()),
                     hasDefault: $attribute->default !== DefaultValue::None,
                     default: $attribute->default,
                     declaringContext: sprintf(
@@ -99,7 +99,7 @@ final class EnvHandler implements AttributeHandlerInterface, ParameterAttributeH
 
     private function resolveEnv(
         string $envName,
-        ?string $typeName,
+        ValueType $type,
         bool $hasDefault,
         mixed $default,
         string $declaringContext,
@@ -118,14 +118,7 @@ final class EnvHandler implements AttributeHandlerInterface, ParameterAttributeH
             ));
         }
 
-        return match ($typeName) {
-            'string' => $environment->string($envName),
-            'int' => $environment->int($envName),
-            'float' => $environment->float($envName),
-            'bool' => $environment->bool($envName),
-            'array' => $environment->array($envName),
-            default => $environment->get($envName),
-        };
+        return $environment->readAs($envName, $type);
     }
 
     private function environment(): Environment
@@ -136,10 +129,5 @@ final class EnvHandler implements AttributeHandlerInterface, ParameterAttributeH
         }
 
         return $config->environment;
-    }
-
-    private static function typeName(?ReflectionType $type): ?string
-    {
-        return $type instanceof ReflectionNamedType ? $type->getName() : null;
     }
 }

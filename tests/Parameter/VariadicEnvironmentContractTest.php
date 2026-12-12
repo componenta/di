@@ -38,6 +38,18 @@ final class VariadicEnvironmentEntrySetUp
     }
 }
 
+#[SetUp('initialize', ['hosts' => new Env('HOSTS')])]
+final class VariadicHostsSetUp
+{
+    /** @var array<array-key, string> */
+    public array $hosts;
+
+    public function initialize(string ...$hosts): void
+    {
+        $this->hosts = $hosts;
+    }
+}
+
 test('environment variadic sources resolve the argument collection', function (): void {
     $container = container(config: new Config([], new Environment(['IDS' => [1, 2]])));
     expect($container->call(static fn(#[Env('IDS')] int ...$ids): array => $ids))->toBe([1, 2])
@@ -52,4 +64,11 @@ test('environment variadic sources keep empty arrays and validate individual ele
     $invalid = container(config: new Config([], new Environment(['IDS' => [1, 'invalid']])));
     expect(fn() => $invalid->call(static fn(#[Env('IDS')] int ...$ids): array => $ids))
         ->toThrow(ResolutionException::class, 'declared element type');
+});
+
+test('environment variadic sources convert a comma-separated value before expansion', function (): void {
+    $container = container(config: new Config([], new Environment(['HOSTS' => 'a, b'])));
+
+    expect($container->call(static fn(#[Env('HOSTS')] string ...$hosts): array => $hosts))->toBe(['a', 'b'])
+        ->and(fixtureInstance($container->make(VariadicHostsSetUp::class), VariadicHostsSetUp::class)->hosts)->toBe(['a', 'b']);
 });

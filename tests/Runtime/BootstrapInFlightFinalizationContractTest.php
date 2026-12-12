@@ -236,7 +236,11 @@ test('a bootstrap fiber resumed after the factory returns checks its original re
             ->and($state->lateValues)->toBe(1);
     } else {
         $fiber->resume();
-        expect($di->get(InFlight::class))->toBe($fiber->getReturn())
+        $resolved = $fiber->getReturn();
+        Assert::assertInstanceOf(InFlight::class, $resolved);
+        expect($resolved->value)->toBe('early')
+            ->and(InFlight::$constructions)->toBe(1)
+            ->and($di->get(InFlight::class))->toBe($resolved)
             ->and($state->lateValues)->toBe(0);
     }
     expect($state->earlyValues)->toBe(1);

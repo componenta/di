@@ -5,14 +5,13 @@ declare(strict_types=1);
 namespace Componenta\DI\Resolver\Entry\SetUp;
 
 use Componenta\Config\Config;
-use Componenta\Config\Environment;
 use Componenta\DI\Attribute\Env;
 use Componenta\DI\Exception\ResolutionException;
 use Componenta\Stdlib\DefaultValue;
 use Psr\Container\ContainerInterface;
-use ReflectionNamedType;
 use ReflectionParameter;
 
+use function Componenta\DI\Internal\env_value_type;
 use function Componenta\DI\Internal\normalize_env_name;
 
 /** Resolves #[Env] descriptors used as #[SetUp] parameter values. */
@@ -45,27 +44,10 @@ final readonly class EnvUnwrapper implements SetUpValueUnwrapperInterface
             );
         }
 
-        return self::read($config->environment, $name, $parameter);
-    }
-
-    private static function read(
-        Environment $environment,
-        string $name,
-        ?ReflectionParameter $parameter,
-    ): mixed {
-        $type = $parameter?->getType();
-        $typeName = $parameter?->isVariadic() === true
-            ? 'array'
-            : ($type instanceof ReflectionNamedType ? $type->getName() : null);
-
-        return match ($typeName) {
-            'string' => $environment->string($name),
-            'int' => $environment->int($name),
-            'float' => $environment->float($name),
-            'bool' => $environment->bool($name),
-            'array' => $environment->array($name),
-            default => $environment->get($name),
-        };
+        return $config->environment->readAs(
+            $name,
+            env_value_type($parameter?->getType(), $parameter?->isVariadic() === true),
+        );
     }
 
     private function defaultOrFail(Env $env, string $key, string $reason): mixed
