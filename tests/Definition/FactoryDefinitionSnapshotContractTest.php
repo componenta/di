@@ -186,7 +186,8 @@ test('callable definition admission snapshots routing references while retaining
     expect($resolved)->toEqual(new Product($original, 'create', 'original'))
         ->and($fresh)->toEqual(new Product($original, 'create', 'original'))
         ->and($resolved->owner)->toBe($original)
-        ->and($fresh->owner)->toBe($original);
+        ->and($fresh->owner)->toBe($original)
+        ->and($fresh)->not->toBe($resolved);
     if ($warm) {
         expect($resolved)->toBe($shared);
     }
@@ -227,7 +228,8 @@ test('deferred factory resolution preserves caller references and looks up the c
     expect($second)->toEqual(new Product($replacement, 'create', 'replacement'))
         ->and($second->owner)->toBe($replacement)
         ->and($second)->not->toBe($first)
-        ->and($ownerId)->toBe('factory.owner');
+        ->and($ownerId)->toBe('factory.owner')
+        ->and($method)->toBe('create');
 });
 
 test('deferred factory admission snapshots its service id and method before cold and warm resolution', function (bool $warm): void {
@@ -252,7 +254,8 @@ test('deferred factory admission snapshots its service id and method before cold
     expect($resolved)->toEqual(new Product($original, 'create', 'original'))
         ->and($fresh)->toEqual(new Product($original, 'create', 'original'))
         ->and($resolved->owner)->toBe($original)
-        ->and($fresh->owner)->toBe($original);
+        ->and($fresh->owner)->toBe($original)
+        ->and($fresh)->not->toBe($resolved);
     if ($warm) {
         expect($resolved)->toBe($shared);
     }

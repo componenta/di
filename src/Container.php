@@ -195,7 +195,7 @@ final class Container extends ContainerEntryOperations implements
                     // External has() may retarget aliases before local resolution.
                     $entryId = $this->aliases->resolve($id);
                     if ($external !== null && !ProtectedServiceIds::contains($entryId)) {
-                        $lookupGuard->enter($externalGuard);
+                        $lookupGuard->enter($externalGuard, serviceId: $id);
                         try {
                             return $probes->retrieve($external, $id, $requireResolvable);
                         } finally {
@@ -276,7 +276,7 @@ final class Container extends ContainerEntryOperations implements
                 $currentId = $this->aliases->resolve($id);
                 if (!ProtectedServiceIds::contains($currentId)) {
                     if ($external !== null) {
-                        $lookupGuard->enter($externalGuard);
+                        $lookupGuard->enter($externalGuard, serviceId: $id);
                         try {
                             $entry = $probes->retrieve($external, $id, $requireResolvable);
                             return true;
@@ -460,7 +460,7 @@ final class Container extends ContainerEntryOperations implements
         $lookupGuard = $this->lookupGuard ??= new CycleGuard();
         $routes = [];
         while (true) {
-            $lookupGuard->enter($localGuard);
+            $lookupGuard->enter($localGuard, serviceId: $id);
             try {
                 $revision = $this->aliases->revision;
                 $hasSharedValue = fn(): bool => $this->cache->tryGetBase($entryId, $published);

@@ -6,7 +6,7 @@
 
 ## Установка
 
-Требуется PHP `^8.5.13`. Composer устанавливает Componenta Caster `^1.0`, Config `^4.0`, Reflection `^3.1`, Validation `^3.1 || ^4.0`, PSR Container 2 и PSR HTTP Message 2. В DI 6.0.1 исправлено поведение валидации HTTP-запросов. В существующих проектах учитывайте несовместимость с `componenta/clock` ниже 1.2.0 и `symfony/polyfill-php83` ниже 1.30.0.
+Требуется PHP `^8.5.13`. Composer устанавливает Componenta Caster `^1.0`, Config `^4.1`, Default Value `^1.0`, Reflection `^3.1`, Validation `^3.1 || ^4.0`, PSR Container 2 и PSR HTTP Message 2. В DI 6.0.1 исправлено поведение валидации HTTP-запросов. В существующих проектах учитывайте несовместимость с `componenta/clock` ниже 1.2.0 и `symfony/polyfill-php83` ниже 1.30.0.
 
 ```bash
 composer require "componenta/di:^6.0.1"

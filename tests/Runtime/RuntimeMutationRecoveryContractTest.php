@@ -142,8 +142,14 @@ test('external recursion is detected and the lookup guard is cleared after failu
     };
     $container->addContainer($external);
 
-    expect(fn(): mixed => $container->get('entry'))->toThrow(CircularDependencyException::class)
-        ->and($external->nestedValue)->toBe('independent value')
+    try {
+        $container->get('entry');
+        throw new LogicException('Expected the external cycle to be rejected.');
+    } catch (CircularDependencyException $error) {
+        expect($error->chain)->toBe(['entry', 'entry']);
+    }
+
+    expect($external->nestedValue)->toBe('independent value')
         ->and($external->nestedCalls)->toBe(1);
     $external->forward = false;
     expect($container->get('entry'))->toBe('recovered')

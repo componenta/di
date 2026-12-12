@@ -66,6 +66,7 @@ test('definition registration invalidates its original target when validation re
         ->and($selected)->toBe($duringValidation['selected'] ?? null)
         ->and($container->get('selected'))->toBe($selected)
         ->and($container->get('other.cold'))->toBe($duringValidation['other.cold'] ?? null)
+        ->and($duringValidation['other.cold'])->toEqual(new Product('other:other.cold'))
         ->and($container->make('selected'))->toEqual(new Product('other'));
     foreach (['other', 'other.sibling', 'unrelated'] as $id) {
         expect($container->get($id))->toBe($previous[$id]);

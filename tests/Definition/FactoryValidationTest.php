@@ -148,15 +148,19 @@ test('standalone lazy service factories do not need to be callable', function ()
     }
 
     expect($fluentResult->container)->toBeInstanceOf(ContainerValue::class)
+        ->and($fluentResult->container)->toBe($fluentContainer->get(ContainerValue::class))
         ->and($fluentResult->context)->toBe(['source' => 'fluent'])
         ->and($fluent->seenContext)->toBe(['source' => 'fluent'])
         ->and($bulkResult->container)->toBeInstanceOf(ContainerValue::class)
+        ->and($bulkResult->container)->toBe($fluentContainer->get(ContainerValue::class))
         ->and($bulkResult->context)->toBe(['source' => 'bulk'])
         ->and($bulk->seenContext)->toBe(['source' => 'bulk'])
         ->and($directResult->container)->toBeInstanceOf(ContainerValue::class)
+        ->and($directResult->container)->toBe($directContainer->get(ContainerValue::class))
         ->and($directResult->context)->toBe(['source' => 'direct'])
         ->and($direct->seenContext)->toBe(['source' => 'direct'])
         ->and($deferredResult->container)->toBeInstanceOf(ContainerValue::class)
+        ->and($deferredResult->container)->toBe($deferredContainer->get(ContainerValue::class))
         ->and($deferredResult->context)->toBe(['source' => 'service'])
         ->and($deferred->seenContext)->toBe(['source' => 'service']);
 });
