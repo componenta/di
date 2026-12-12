@@ -45,6 +45,7 @@ it('accepts bootstrap dependencies that complete a late loaded lifecycle hook', 
         throw new LogicException('Expected the bootstrap fixture class.');
     }
     $observed = null;
+    $first = null;
     $container = container([
         ConfigKey::FACTORIES => [
             BootstrapAttributeLoader::class => static function () use ($attribute): BootstrapAttributeLoader {
@@ -53,11 +54,12 @@ it('accepts bootstrap dependencies that complete a late loaded lifecycle hook', 
             },
         ],
         ConfigKey::ATTRIBUTE_DEFINITIONS => [
-            static function (Container $container) use ($class, $shared, &$observed): AttributeDefinition {
+            static function (Container $container) use ($class, $shared, &$observed, &$first): AttributeDefinition {
                 $dependency = $shared ? $container->get($class) : $container->make($class);
                 if (!$dependency instanceof BootstrapLateState) {
                     throw new LogicException('Expected the bootstrap dependency.');
                 }
+                $first = $dependency;
                 $observed = $dependency->initializations;
                 return new AttributeDefinition(BootstrapLateExtension::class);
             },
@@ -68,7 +70,13 @@ it('accepts bootstrap dependencies that complete a late loaded lifecycle hook', 
     if (!$next instanceof BootstrapLateState) {
         throw new LogicException('Expected the bootstrap dependency.');
     }
-    expect($observed)->toBe(1)->and($next->initializations)->toBe(1);
+    if (!$first instanceof BootstrapLateState) {
+        throw new LogicException('Expected an initialized bootstrap dependency.');
+    }
+    expect($observed)->toBe(1)
+        ->and($next)->not->toBe($first)
+        ->and($first->initializations)->toBe(1)
+        ->and($next->initializations)->toBe(1);
 })->with([
     'get constructor dependency' => ['constructor', true],
     'make constructor dependency' => ['constructor', false],
