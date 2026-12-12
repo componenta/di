@@ -318,11 +318,15 @@ test('transform receives the entire variadic collection once and validates resul
     expect($container->call($callback, ['values' => ['left' => 'a', 'right' => 'b']]))
         ->toBe(['right' => 'b', 'left' => 'a'])
         ->and(State::$inputs)->toBe([['left' => 'a', 'right' => 'b']]);
-    expect(fn() => $container->call($callback, ['values' => ['bad' => new Source()]]))
-        ->toThrow(ResolutionException::class);
+    $invalid = ['bad' => new Source()];
+    expect(fn() => $container->call($callback, ['values' => $invalid]))
+        ->toThrow(ResolutionException::class, 'variadic argument "bad" does not satisfy the declared element type')
+        ->and(State::$inputs)->toBe([['left' => 'a', 'right' => 'b'], $invalid]);
     // Reversing this valid collection would put a named argument before a positional one.
-    expect(fn() => $container->call($callback, ['values' => [0 => 'positional', 'named' => 'named']]))
-        ->toThrow(ResolutionException::class);
+    $mixed = [0 => 'positional', 'named' => 'named'];
+    expect(fn() => $container->call($callback, ['values' => $mixed]))
+        ->toThrow(ResolutionException::class, 'positional variadic arguments must precede named arguments')
+        ->and(State::$inputs)->toBe([['left' => 'a', 'right' => 'b'], $invalid, $mixed]);
 });
 
 test('transform suffix dependencies never inherit the outer parameter bag', function (): void {
