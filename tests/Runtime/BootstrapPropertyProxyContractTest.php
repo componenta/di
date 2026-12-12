@@ -68,6 +68,9 @@ it('accepts property Proxy loaded by Make arguments during bootstrap without rep
         },
     ]] : [];
     $di = container($sections);
+    if ($bootstrap) {
+        expect($observed)->toBeInstanceOf(OwnerState::class);
+    }
     $observed ??= $di->make($class);
     if (!$observed instanceof OwnerState) {
         throw new LogicException('Expected the created property owner.');
