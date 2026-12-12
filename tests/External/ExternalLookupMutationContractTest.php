@@ -70,6 +70,16 @@ final class RetargetingContainer implements ContainerInterface
     }
 }
 
+function expectUnavailableAlias(Container $container): void
+{
+    try {
+        $container->get('requested');
+        throw new LogicException('Expected the requested alias to be unavailable.');
+    } catch (NotFoundException $error) {
+        expect($error->id)->toBe('requested');
+    }
+}
+
 test('local resolution uses current alias routing after an external ownership query', function (bool $ancestor): void {
     $old = new Product('old');
     $current = new Product('current');
@@ -115,8 +125,9 @@ test('availability uses current alias routing after an external ownership query'
     if ($available) {
         expect($container->get('requested'))->toBe($known);
     } else {
-        expect(fn() => $container->get('requested'))->toThrow(NotFoundException::class);
+        expectUnavailableAlias($container);
     }
+    expect($external->getCalls)->toBe(0);
 })->with(['requested alias' => false, 'ancestor alias' => true])
     ->with(['becomes unavailable' => false, 'becomes available' => true])
     ->with(['cold' => false, 'warm' => true]);
@@ -143,9 +154,9 @@ test('availability rejects external ownership after the alias points to an unava
     $external = new RetargetingContainer($container, 'requested', DependencyDefinitions::class, true);
     $container->addContainer($external);
 
-    expect($container->has('requested'))->toBeFalse()
-        ->and(fn() => $container->get('requested'))->toThrow(NotFoundException::class)
-        ->and($external->getCalls)->toBe(0);
+    expect($container->has('requested'))->toBeFalse();
+    expectUnavailableAlias($container);
+    expect($external->getCalls)->toBe(0);
 });
 
 test('a factory does not share a fallback based on an ownership check before another provider was published', function (bool $readsRegistry, bool $inFiber): void {
@@ -184,6 +195,7 @@ test('a factory does not share a fallback based on an ownership check before ano
 
     expect($first)->toEqual(new Product('local'))
         ->and($checks)->toBe(1);
+    expect($di->get('feature'))->toBe('enabled');
     $current = $di->get('consumer');
     expect($current)->toEqual(new Product($readsRegistry ? 'external' : 'local'))
         ->and($checks)->toBe($readsRegistry ? 2 : 1)

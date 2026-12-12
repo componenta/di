@@ -35,7 +35,7 @@ final readonly class Resolver implements EntryResolverInterface
 
     public function resolve(string $id, EntryParameters $params): mixed
     {
-        return 'local backup';
+        return $id . ' backup';
     }
 }
 
@@ -83,7 +83,7 @@ test('a provider published during retargeting is checked before the new local fa
     $lookup->di->addContainer($earlier);
 
     $result = $read ? $lookup->di->get('preferred') : $lookup->di->has('preferred');
-    expect($result)->toBe($read ? ($owns ? 'remote product' : 'local backup') : true)
+    expect($result)->toBe($read ? ($owns ? 'remote product' : 'new local backup') : true)
         ->and($lookup->events)->toBe($owns
             ? ['earlier provider', 'old local', 'new provider']
             : ['earlier provider', 'old local', 'new provider', 'new local']);

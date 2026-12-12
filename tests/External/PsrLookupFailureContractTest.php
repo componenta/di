@@ -44,9 +44,20 @@ test('get distinguishes a missing requested entry from a missing dependency of a
         throw new LogicException('Expected the original missing dependency.');
     }
     expect($error->serviceId)->toBe('theme.label')
-        ->and($cause->id)->toBe('palette.label')
-        ->and(fn() => $container->get('unknown.label'))->toThrow(NotFoundException::class, 'unknown.label')
-        ->and(fn() => $container->make(Label::class))->toThrow(NotFoundException::class, 'palette.label');
+        ->and($cause->id)->toBe('palette.label');
+
+    foreach ([
+        'unknown.label' => static fn(): mixed => $container->get('unknown.label'),
+        'palette.label' => static fn(): object => $container->make(Label::class),
+    ] as $id => $attempt) {
+        try {
+            $attempt();
+            Assert::fail('Expected a missing entry for ' . $id);
+        } catch (NotFoundException $error) {
+            expect($error->id)->toBe($id)
+                ->and($error->getMessage())->toContain($id);
+        }
+    }
 
     $container->set('palette.label', 'blue');
     expect($container->get('theme.label'))->toEqual(new Label('blue'));

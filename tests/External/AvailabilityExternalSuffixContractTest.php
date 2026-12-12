@@ -12,10 +12,12 @@ use Psr\Container\ContainerInterface;
 
 final class Product {}
 
-final readonly class Provider implements ContainerInterface
+final class Provider implements ContainerInterface
 {
+    public bool $retrieved = false;
+
     /** @param Closure():bool $owns */
-    public function __construct(private Closure $owns) {}
+    public function __construct(private readonly Closure $owns) {}
 
     public function has(string $id): bool
     {
@@ -27,6 +29,7 @@ final readonly class Provider implements ContainerInterface
         if (!$this->has($id)) {
             throw NotFoundException::forService($id);
         }
+        $this->retrieved = true;
         return null;
     }
 }
@@ -56,9 +59,11 @@ test('has inspects providers appended during its local miss in registration orde
 
     try {
         expect($di->has('preferred.product'))->toBe($owns)
+            ->and($new->retrieved)->toBeFalse()
             ->and($checks)->toBe($earlier ? ['earlier', 'local', 'new'] : ['local', 'new']);
         if ($owns) {
-            expect($di->get('preferred.product'))->toBeNull();
+            expect($di->get('preferred.product'))->toBeNull()
+                ->and($new->retrieved)->toBeTrue();
         }
     } finally {
         spl_autoload_unregister($loader);
@@ -100,7 +105,8 @@ test('an appended miss can make the local entry available without replaying its 
     $legacy = __NAMESPACE__ . '\\Legacy_' . bin2hex(random_bytes(5));
     $di->alias('preferred.product', $legacy);
     $calls = 0;
-    $new = new Provider(static function () use ($di, $kind, $legacy): bool {
+    $published = false;
+    $new = new Provider(static function () use ($di, $kind, $legacy, &$published): bool {
         match ($kind) {
             'definition' => $di->set('preferred.product', Definition::factory(static fn(): Product => new Product())),
             'shared' => $di->set('preferred.product', new Product()),
@@ -108,6 +114,7 @@ test('an appended miss can make the local entry available without replaying its 
             'declared' => class_alias(Product::class, $legacy, false),
             default => throw new \LogicException('Unknown local entry fixture.'),
         };
+        $published = true;
         return false;
     });
     $di->set('product.current', new Product());
@@ -120,7 +127,9 @@ test('an appended miss can make the local entry available without replaying its 
     spl_autoload_register($loader);
 
     try {
-        expect($di->has('preferred.product'))->toBeTrue()->and($calls)->toBe(1);
+        expect($di->has('preferred.product'))->toBeTrue()
+            ->and($calls)->toBe(1)
+            ->and($published)->toBeTrue();
     } finally {
         spl_autoload_unregister($loader);
     }
@@ -130,7 +139,11 @@ test('a local hit does not need an appended provider to prove availability', fun
     $di = new ContainerBuilder()->build();
     $legacy = __NAMESPACE__ . '\\Legacy_' . bin2hex(random_bytes(5));
     $di->alias('preferred.product', $legacy);
-    $new = new Provider(static fn(): never => throw new \LogicException('Unnecessary ownership check'));
+    $queried = false;
+    $new = new Provider(static function () use (&$queried): never {
+        $queried = true;
+        throw new \LogicException('Unnecessary ownership check');
+    });
     $loader = static function (string $name) use ($di, $legacy, $new): void {
         if ($name === $legacy) {
             $di->addContainer($new);
@@ -140,7 +153,9 @@ test('a local hit does not need an appended provider to prove availability', fun
     spl_autoload_register($loader);
 
     try {
-        expect($di->has('preferred.product'))->toBeTrue();
+        expect($di->has('preferred.product'))->toBeTrue()
+            ->and(class_exists($legacy, false))->toBeTrue()
+            ->and($queried)->toBeFalse();
     } finally {
         spl_autoload_unregister($loader);
     }

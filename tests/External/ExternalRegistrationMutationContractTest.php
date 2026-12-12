@@ -277,7 +277,12 @@ test('external registration does not inspect a candidate for an already owned de
     ])->addDelegator('entry', 'owner')->build();
     $container->addContainer(new CallbackContainer(['owner' => $selected], static function (): void {}));
     $warmed = $container->get('entry');
-    $candidate = new CallbackContainer(['owner' => $selected], static function (string $id): void {
+    expect($warmed)->toEqual(new Product('base:selected'));
+    $marker = static fn(Product $entry): Product => new Product($entry->value . ':marker');
+    $candidate = new CallbackContainer([
+        'owner' => static fn(Product $entry): Product => new Product($entry->value . ':candidate'),
+        'candidate.entry' => $marker,
+    ], static function (string $id): void {
         if ($id === 'owner') {
             throw new LogicException('The lower-priority candidate must not inspect this owned dependency.');
         }
@@ -286,7 +291,10 @@ test('external registration does not inspect a candidate for an already owned de
     $container->addContainer($candidate);
 
     expect($candidate->queries)->toBe([])
-        ->and($container->get('entry'))->toBe($warmed);
+        ->and($container->get('owner'))->toBe($selected)
+        ->and($container->get('entry'))->toBe($warmed)
+        ->and($container->has('candidate.entry'))->toBeTrue()
+        ->and($container->get('candidate.entry'))->toBe($marker);
 });
 
 test('registering an existing external container again skips ownership callbacks and preserves warmed dependents', function (): void {
