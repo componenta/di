@@ -203,9 +203,15 @@ test('handlerless after phases reject additional metadata revealed by configurat
         ->addAttributeDefinition(new AttributeDefinition(AdditionalMetadata::class))
         ->assemble()[1]->objects;
 
-    expect(fn() => $pipeline->create($class, configure: static function () use ($fullAlias): void {
+    $calls = 0;
+    $configure = static function () use ($fullAlias, &$calls): void {
+        ++$calls;
         class_alias(AdditionalMetadata::class, $fullAlias);
-    }))->toThrow(AttributeCompositionException::class, 'AfterInstantiation completed')
+    };
+    expect(fn() => $pipeline->create($class, configure: $configure))
+        ->toThrow(AttributeCompositionException::class, 'AfterInstantiation completed')
+        ->and($calls)->toBe(1)
+        ->and(class_exists($fullAlias, false))->toBeTrue()
         ->and($pipeline->create($class))->toBeInstanceOf($class);
 })->with(['class', 'property', 'method'])
     ->with(['cached' => false, 'non-memoized' => true]);
