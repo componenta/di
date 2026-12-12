@@ -79,7 +79,10 @@ test('native lazy adapters select callable arrays before autoload can rebind the
         expect($reflection->isUninitializedLazyObject($object))->toBeTrue()
             ->and($loads)->toBe(1)
             ->and($owner)->toBe(Replacement::class)
+            ->and($method)->toBe($proxy ? 'otherFactory' : 'otherInitializer')
             ->and($object->value)->toBe('original')
+            ->and($owner)->toBe(Replacement::class)
+            ->and($method)->toBe($proxy ? 'otherFactory' : 'otherInitializer')
             ->and($reflection->isUninitializedLazyObject($object))->toBeFalse();
     } finally {
         spl_autoload_unregister($loader);
