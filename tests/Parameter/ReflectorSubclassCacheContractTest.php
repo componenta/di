@@ -119,13 +119,39 @@ test('custom reflectors and native metadata keep independent attribute plans in 
     $plans = $runtime->plans;
     Assert::assertInstanceOf(AttributePlanBuilder::class, $plans);
 
+    $expected = match ($kind) {
+        'class' => [ReflectionClass::class, Product::class],
+        'method' => [ReflectionMethod::class, MemberSubject::class, 'configure'],
+        'property' => [ReflectionProperty::class, MemberSubject::class, 'value'],
+        'parameter' => [ReflectionParameter::class, MemberSubject::class, 'configure', 0, 'value'],
+        default => throw new LogicException('Unknown reflector kind.'),
+    };
     foreach ([$customFirst, !$customFirst, $customFirst] as $custom) {
         $reflector = target($kind, $custom);
         $plan = $plans->build($reflector);
 
-        expect($plan->usages)->toHaveCount($custom ? 0 : 1)
-            ->and($plan->target)->not->toBe($reflector)
-            ->and($plan->target->getName())->toBe($reflector->getName());
+        expect($plan->usages)->toHaveCount($custom ? 0 : 1);
+        $published = [$plan->target];
+        if (!$custom) {
+            expect($plan->usages[0]->attributeClass)->toBe(Marker::class);
+            $published[] = $plan->usages[0]->target;
+        }
+        foreach ($published as $declaration) {
+            $actual = match (true) {
+                $declaration instanceof ReflectionClass => [ReflectionClass::class, $declaration->getName()],
+                $declaration instanceof ReflectionMethod => [ReflectionMethod::class, $declaration->getDeclaringClass()->getName(), $declaration->getName()],
+                $declaration instanceof ReflectionProperty => [ReflectionProperty::class, $declaration->getDeclaringClass()->getName(), $declaration->getName()],
+                default => [
+                    ReflectionParameter::class,
+                    $declaration->getDeclaringClass()?->getName(),
+                    $declaration->getDeclaringFunction()->getName(),
+                    $declaration->getPosition(),
+                    $declaration->getName(),
+                ],
+            };
+            expect($declaration)->not->toBe($reflector)
+                ->and($actual)->toBe($expected);
+        }
     }
 })->with(['class', 'method', 'property', 'parameter'])
     ->with(['custom first' => true, 'native first' => false]);
