@@ -61,15 +61,18 @@ test('failed HTTP validation prevents DTO construction and preserves the validat
         Assert::assertInstanceOf(ValidationException::class, $cause);
         expect(ValidatedInput::$constructed)->toBe(0);
 
-        // Replay the real rejection at the validator boundary so its identity is observable.
+        // A cached failure from the first request must not satisfy this assertion.
+        $errors = (new Validator(['name' => new Required()]))->validate(['name' => '']);
+        Assert::assertNotTrue($errors);
+        $rejectionCause = new ValidationException($errors);
         $rejecting = $this->createStub(ValidatorInterface::class);
-        $rejecting->method('validate')->willThrowException($cause);
+        $rejecting->method('validate')->willThrowException($rejectionCause);
         $validation->override = $rejecting;
         try {
             $container->call($handler, [ServerRequestInterface::class => $request]);
             Assert::fail('Expected the validator rejection to propagate.');
         } catch (ResolutionException $rejection) {
-            expect($rejection->getPrevious())->toBe($cause)
+            expect($rejection->getPrevious())->toBe($rejectionCause)
                 ->and(ValidatedInput::$constructed)->toBe(0);
         } finally {
             $validation->override = null;
