@@ -155,18 +155,21 @@ test('handlerless after phases accept unchanged metadata on every object target'
         ->assemble()[1]->objects;
     Assert::assertInstanceOf(ObjectPipeline::class, $pipeline);
 
+    $previous = null;
     for ($attempt = 0; $attempt < 2; ++$attempt) {
-        $entry = $pipeline->create(RegisteredMetadataProduct::class, configure: static function (object $entry): void {
+        $entry = $pipeline->create(RegisteredMetadataProduct::class, configure: static function (object $entry) use ($attempt): void {
             if (!$entry instanceof RegisteredMetadataProduct) {
                 throw new \LogicException('Expected the registered metadata fixture.');
             }
-            $entry->value = 'configured';
+            $entry->value = 'configured-' . $attempt;
         });
         if (!$entry instanceof RegisteredMetadataProduct) {
             throw new \LogicException('Expected the configured metadata fixture.');
         }
 
-        expect($entry->value)->toBe('configured');
+        expect($entry->value)->toBe('configured-' . $attempt)
+            ->and($entry === $previous)->toBeFalse();
+        $previous = $entry;
     }
 })->with(['cached' => false, 'non-memoized' => true]);
 
