@@ -353,11 +353,18 @@ test('transform suffix dependencies never inherit the outer parameter bag', func
 test('transform suffix does not inherit the ambient HTTP invocation request', function (): void {
     $container = builder()->build();
     $request = new ServerRequest('POST', '/transform');
-    expect(fn() => $container->call(
-        static fn(#[Transform(WITH_REQUEST)] string $value): string => $value,
-        ['value' => 'input', ServerRequestInterface::class => $request],
-    ))->toThrow(ResolutionException::class)
-        ->and(State::$inputs)->toBe([]);
+    try {
+        $container->call(
+            static fn(#[Transform(WITH_REQUEST)] string $value): string => $value,
+            ['value' => 'input', ServerRequestInterface::class => $request],
+        );
+        Assert::fail('Expected the transform suffix to have no invocation request.');
+    } catch (ResolutionException $failure) {
+        expect($failure->parameterName)->toBe('request')
+            ->and($failure->parameterPosition)->toBe(1)
+            ->and($failure->getMessage())->toContain('PSR-7 request is required for #[CurrentRequest]')
+            ->and(State::$inputs)->toBe([]);
+    }
 });
 
 test('warmed transform suffix plans observe dependency and provider replacement', function (): void {
