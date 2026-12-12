@@ -267,7 +267,9 @@ test('a sibling source revealed by a transformer dependency guards its remaining
             $source,
             'role',
         );
-        expect(Observation::$values)->toBe([])
+        expect(Observation::$dependencies)->toBe(1)
+            ->and(class_exists(Observation::$source, false))->toBeTrue()
+            ->and(Observation::$values)->toBe([])
             ->and(Observation::$suffixValues)->toBe([])
             ->and(Observation::$constructed)->toBe(0)
             ->and(Observation::$invoked)->toBe(0);
