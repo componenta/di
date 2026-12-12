@@ -139,7 +139,7 @@ test('parameter attribute discovery observes a query alias revealed after an alr
     $late = 'AliasLoader_' . $suffix;
     /** @var class-string<Label> $query Alias declared by the autoloader below. */
     $query = __NAMESPACE__ . '\\Query_' . $suffix;
-    $target = new ParameterTarget(new ReflectionParameter(declareTarget('KnownLabel("first"), ' . $late), 0));
+    $target = new ParameterTarget(new ReflectionParameter(declareTarget('KnownLabel("declared alias"), ' . $late), 0));
     $loader = static function (string $class) use ($late, $query): void {
         if ($class === __NAMESPACE__ . '\\' . $late) {
             class_alias(Label::class, $query);
@@ -156,10 +156,12 @@ test('parameter attribute discovery observes a query alias revealed after an alr
         } else {
             $first = $target->firstAttribute($query);
             $second = $target->firstAttribute($query);
-            expect($first)->toBeInstanceOf(Label::class)
-                ->and($second)->toBeInstanceOf(Label::class)
+            expect($first)->toBeInstanceOf(KnownLabel::class)
+                ->and($second)->toBeInstanceOf(KnownLabel::class)
                 ->and($second)->not->toBe($first)
-                ->and(Label::$constructed)->toBe(['first', 'first']);
+                ->and($first?->value)->toBe('declared alias')
+                ->and($second?->value)->toBe('declared alias')
+                ->and(Label::$constructed)->toBe(['declared alias', 'declared alias']);
         }
     } finally {
         spl_autoload_unregister($loader);
