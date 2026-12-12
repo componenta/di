@@ -71,7 +71,8 @@ test('a deferred initializer is affected only by a notification for an already r
     $provider->entries = ['source' => 'external', 'feature' => 'enabled', 'unrelated' => 'lease'];
     $di->addContainer($provider);
     $deferred = $di->get(LazyProduct::class);
-    $provider->onHas = static function (string $id) use ($di, $provider, $dependency, $changedId, $readBeforeChange): void {
+    $notified = false;
+    $provider->onHas = static function (string $id) use ($di, $provider, $dependency, $changedId, $readBeforeChange, &$notified): void {
         if ($id !== 'source') {
             return;
         }
@@ -81,6 +82,7 @@ test('a deferred initializer is affected only by a notification for an already r
         }
         unset($provider->entries[$changedId]);
         $di->notifyExternalEntriesChanged($provider, $changedId);
+        $notified = true;
         if (!$readBeforeChange) {
             expect($di->has($dependency))->toBeFalse();
         }
@@ -91,6 +93,7 @@ test('a deferred initializer is affected only by a notification for an already r
         expect(static fn(): string => $deferred->value)->toThrow(ResolutionException::class, 'external dependency lookup is incomplete');
     }
     expect($deferred->value)->toBe('external')
+        ->and($notified)->toBeTrue()
         ->and($di->get(LazyProduct::class))->toBe($deferred);
 })->with([
     'reads core before an unrelated change' => [Config::class, 'unrelated', true],
