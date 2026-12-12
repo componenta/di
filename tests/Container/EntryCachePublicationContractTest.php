@@ -75,12 +75,16 @@ test('a suspended factory can return its result after aliasing without retaining
 
 test('a null decorated value is shared until its source is replaced', function (): void {
     $calls = 0;
+    $original = new stdClass();
+    $replacement = new stdClass();
+    $observed = [];
     $di = container([
-        ConfigKey::SERVICES => ['source' => new stdClass()],
+        ConfigKey::SERVICES => ['source' => $original],
         ConfigKey::ALIASES => ['alias' => 'source'],
         ConfigKey::DELEGATORS => [
-            'alias' => [static function (object $source) use (&$calls): null {
+            'alias' => [static function (object $source) use (&$calls, &$observed): null {
                 ++$calls;
+                $observed[] = $source;
                 return null;
             }],
         ],
@@ -88,11 +92,13 @@ test('a null decorated value is shared until its source is replaced', function (
 
     expect($di->get('alias'))->toBeNull()
         ->and($di->get('alias'))->toBeNull()
-        ->and($calls)->toBe(1);
+        ->and($calls)->toBe(1)
+        ->and($observed)->toBe([$original]);
 
-    $di->set('source', new stdClass());
+    $di->set('source', $replacement);
 
     expect($di->get('alias'))->toBeNull()
         ->and($di->get('alias'))->toBeNull()
-        ->and($calls)->toBe(2);
+        ->and($calls)->toBe(2)
+        ->and($observed)->toBe([$original, $replacement]);
 });
