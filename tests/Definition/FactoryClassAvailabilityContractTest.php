@@ -6,6 +6,7 @@ namespace Componenta\DI\Tests\Definition\FactoryClassAvailabilityContract;
 
 use Componenta\DI\Definition\ClassDefinition;
 use Componenta\DI\Exception\InvalidConfigurationException;
+use Componenta\DI\Exception\NotFoundException;
 use Componenta\DI\Tests\Support\ContainerBuilder;
 use PHPUnit\Framework\Assert;
 
@@ -106,9 +107,16 @@ test('implicit entries reject ineligible class kinds even when constructor polic
     Assert::assertInstanceOf(\Componenta\DI\Object\ObjectPipeline::class, $pipeline);
 
     expect($pipeline->canCreate(new \ReflectionClass($class)))->toBeFalse()
-        ->and($container->has($class))->toBeFalse()
-        ->and(fn() => $container->get($class))->toThrow(\Componenta\DI\Exception\NotFoundException::class)
-        ->and(fn() => $container->make($class))->toThrow(\Componenta\DI\Exception\NotFoundException::class);
+        ->and($container->has($class))->toBeFalse();
+
+    foreach ([static fn() => $container->get($class), static fn() => $container->make($class)] as $attempt) {
+        try {
+            $attempt();
+            Assert::fail('Expected the ineligible class to be unavailable.');
+        } catch (NotFoundException $error) {
+            expect($error->id)->toBe($class);
+        }
+    }
 })->with([
     'anonymous class' => [(new class () {})::class],
     'interface with constructor policy' => [IneligibleInterface::class],
