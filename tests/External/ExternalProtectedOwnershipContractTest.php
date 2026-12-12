@@ -321,6 +321,7 @@ test('a skipped protected alias is inspected once if a later candidate callback 
     $inspection = array_count_values($candidate->queries);
 
     expect($warmed)->toEqual(new Product($local))
+        ->and($warmed?->source)->toBe($local)
         ->and(product($container)->source)->toBe($replacement)
         ->and(product($container))->not->toBe($warmed)
         ->and($inspection['lookup'] ?? 0)->toBe(1)
@@ -373,6 +374,7 @@ test('final proof revisits an alias that becomes public again without replaying 
     $inspection = array_count_values($candidate->queries);
 
     expect($warmed)->toEqual(new Product($local))
+        ->and($warmed?->source)->toBe($local)
         ->and(product($container)->source)->toBe($replacement)
         ->and(product($container))->not->toBe($warmed)
         ->and($inspection['lookup'] ?? 0)->toBe(1)
