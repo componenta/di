@@ -38,8 +38,15 @@ final class NoOpRule implements AttributeCompositionRuleInterface
 
 final class TypeClassifier implements ParameterResolverInterface
 {
+    public bool $classifiedEnding = false;
+
     public function supports(ParameterTarget $target): bool
     {
+        if ($target->name === 'ending') {
+            $this->classifiedEnding = true;
+            return true;
+        }
+
         foreach ($target->typeNames as $type) {
             if (is_a($type, ClassifiedType::class, true)) {
                 return true;
@@ -50,7 +57,7 @@ final class TypeClassifier implements ParameterResolverInterface
 
     public function resolveParameter(ParameterTarget $target, ParameterResolutionContext $context): ?array
     {
-        return null;
+        return $target->name === 'ending' ? [$target->position, 'result'] : null;
     }
 }
 
@@ -87,6 +94,7 @@ test('immutable classification tolerates metadata refreshed by nested or interle
         $type,
     ));
     $handler = new SourceHandler();
+    $classifier = new TypeClassifier();
     [$container, $runtime] = (new ContainerBuilder())
         ->addAttributeDefinition(new AttributeDefinition(
             DeclaredSource::class,
@@ -94,11 +102,11 @@ test('immutable classification tolerates metadata refreshed by nested or interle
             [ValueProvider::class],
             rules: $uncached ? [new NoOpRule()] : [],
         ))
-        ->addParameterResolver(new TypeClassifier(), -1000)
+        ->addParameterResolver($classifier, -1000)
         ->assemble();
     $nestedResults = [];
     $nested = static fn(): mixed => $container->call(
-        static fn(string $marker): string => $marker . '-result',
+        static fn(string $marker, string $ending): string => $marker . '-' . $ending,
         ['marker' => 'nested'],
     );
     $loader = static function (string $class) use ($type, $attribute, $nested, $suspend, &$nestedResults): void {
@@ -141,6 +149,7 @@ test('immutable classification tolerates metadata refreshed by nested or interle
 
         expect($result)->toBe($expected)
             ->and($nestedResults)->toBe(['nested-result'])
+            ->and($classifier->classifiedEnding)->toBeTrue()
             ->and($handler->calls)->toBe(1)
             ->and($operation())->toBe($expected)
             ->and($handler->calls)->toBe(2);
