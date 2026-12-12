@@ -125,6 +125,7 @@ test('a notified ownership lookup cannot share its pre-notification fallback', f
     $provider = new Provider();
     $di->addContainer($provider);
     $previouslyShared = $di->get('previously.shared');
+    expect($previouslyShared)->toEqual(new Product('local'));
     $provider->onHas = static function (string $id) use ($provider): void {
         if ($id === 'source') {
             $provider->onHas = null;
