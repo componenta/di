@@ -180,6 +180,7 @@ test('a retired factory failure reports a committed definition after shared and 
     ))));
 
     $shared = $container->get('product');
+    expect($container->get('product'))->toBe($shared);
     $fresh = $container->make('product');
     expect($shared)->toEqual(new Product('new'))
         ->and($shared)->not->toBe($old)
