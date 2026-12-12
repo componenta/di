@@ -110,6 +110,8 @@ def verify_report(inventory, paths, report, revision, arguments=None):
     complete = not statuses['none'] and not statuses[WORKER_FAILURE]
     if report['complete'] is not complete:
         raise ValueError('Shard completion status disagrees with its outcomes.')
+    if failures and report['pest_score'] is not None:
+        raise ValueError('Shard with worker failures reported a Pest score.')
     confirmed_score = report['score_without_timeouts']
     if complete and outcomes:
         pest_score = report['pest_score']
