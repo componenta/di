@@ -414,12 +414,21 @@ test('object construction cannot publish a mapped constructor argument whose sou
         $mapping->call($stage, [ServerRequestInterface::class => $request]),
         StagedInput::class,
     )->parameters;
-    $read = static fn(): string => fixtureInstance(
+    $create = static fn(): ClassifiedProduct => fixtureInstance(
         $pipeline->create($class, resolveParameters: $resolve),
         ClassifiedProduct::class,
-    )->label;
+    );
 
     Product::$events = [];
+    if ($strategy === 'eager') {
+        $read = static fn(): string => $create()->label;
+    } else {
+        $entry = $create();
+        expect(new ReflectionClass($class)->isUninitializedLazyObject($entry))->toBeTrue()
+            ->and(Product::$events)->toBe([]);
+        $read = static fn(): string => $entry->label;
+    }
+
     if ($related) {
         assertRetiredInputConflict($read, $class, $alias);
     } else {
