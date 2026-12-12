@@ -70,7 +70,9 @@ test('request defaults isolate aliases between calls while preserving the local 
     Assert::assertIsArray($first['primary']['option']['next']);
     Assert::assertIsArray($first['mirror']);
     Assert::assertIsArray($first['mirror']['option']);
-    expect($first['primary']['option']['label'])->toBe('configured');
+    expect($first['primary']['option']['label'])->toBe('configured')
+        ->and($first['primary']['option']['object'])->toBe($object)
+        ->and($first['mirror']['option']['object'])->toBe($object);
 
     $first['primary']['option']['next']['label'] = 'first result';
     $second = $mapper->transform([]);
