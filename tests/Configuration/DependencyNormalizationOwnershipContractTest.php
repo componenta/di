@@ -80,6 +80,8 @@ test('each factory build owns alias routing before extension callbacks mutate re
     $factory = new ContainerFactory();
 
     $initial = $factory->create($config, $definitions)->container;
+    expect($target)->toBe('second');
+
     $next = $factory->create($config, $definitions)->container;
 
     expect($target)->toBe('second')
