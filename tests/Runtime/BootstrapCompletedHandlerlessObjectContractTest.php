@@ -82,6 +82,8 @@ test('bootstrap checks a skipped before phase after a handlerless dependency has
             ->and(Product::$constructions)->toBe(0);
         if ($shared) {
             expect($next)->toBe($returned);
+        } else {
+            expect($next)->not->toBe($returned);
         }
         return;
     }
