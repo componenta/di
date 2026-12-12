@@ -317,8 +317,8 @@ test('Env uses explicit names and converts values for scalar target types', func
 test('Env preserves explicit null defaults and does not replace a stored null', function (): void {
     $container = ContainerBuilder::configure(new Config([], new Environment(['PRESENT' => null])))->build();
 
-    expect($container->call(static fn(#[Env('MISSING', default: null)] ?int $value): ?int => $value))->toBeNull()
-        ->and($container->call(static fn(#[Env('PRESENT', default: 'fallback')] mixed $value): mixed => $value))->toBeNull();
+    expect($container->call(static fn(#[Env('MISSING', default: null)] ?int $value = 42): ?int => $value))->toBeNull()
+        ->and($container->call(static fn(#[Env('PRESENT', default: 'fallback')] mixed $value = 'native'): mixed => $value))->toBeNull();
 });
 
 test('Env uses its attribute default when the runtime environment key is missing', function (): void {
