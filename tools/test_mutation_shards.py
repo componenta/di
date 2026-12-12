@@ -94,14 +94,44 @@ class MutationShardTest(unittest.TestCase):
 
         for invalid in (
             {'primary_result': 'timeout'},
+            {'primary_failure': None},
+            {'primary_failure': {'reason': 'unknown'}},
             {'failure': {'reason': 'retry_timeout'}},
+            {'result': 'untested', 'kernel_completion': {'tests_run': 1, 'exit_code': 0}},
+            {'kernel_completion': None},
             {'kernel_completion': {'tests_run': 0, 'exit_code': 1}},
+            {'kernel_completion': {'tests_run': True, 'exit_code': 1}},
+            {'kernel_completion': {'tests_run': 1, 'exit_code': True}},
+            {'kernel_completion': {'tests_run': 1, 'exit_code': 255}},
             {'kernel_completion': {'tests_run': 1, 'exit_code': 0}},
         ):
             with self.subTest(invalid=invalid):
-                report['outcomes'][0]['worker_retry'] = {**retry, **invalid}
+                candidate = copy.deepcopy(report)
+                candidate['outcomes'][0]['worker_retry'].update(invalid)
                 with self.assertRaisesRegex(ValueError, 'retry'):
-                    self.verify(report)
+                    self.verify(candidate)
+
+        for result, code, failure in (
+            ('untested', 0, {'reason': 'completion_exit_mismatch', 'exit_code': 255, 'signal': None}),
+            ('tested', 2, {'reason': 'process_signaled', 'exit_code': None, 'signal': 6}),
+        ):
+            with self.subTest(result=result, exit_code=code):
+                recovered = copy.deepcopy(report)
+                recovered['outcomes'][0]['result'] = result
+                recovered['outcomes'][0]['worker_retry'].update(
+                    result=result, primary_failure=failure, kernel_completion={'tests_run': 2, 'exit_code': code},
+                )
+                if result == 'untested':
+                    recovered['counts'].update(tested=0, untested=1)
+                    recovered.update(pest_score=50, score_without_timeouts=0)
+                self.assertEqual(self.verify(recovered), Counter([result, 'timeout']))
+
+        failed = copy.deepcopy(report)
+        failed['outcomes'][0].update(result='worker_failure', worker_retry={
+            **retry, 'result': 'timeout', 'failure': {'reason': 'retry_timeout'}, 'kernel_completion': None,
+        })
+        failed.update(complete=False, score_without_timeouts=None, pest_score=None, worker_failures=['id'])
+        self.assertEqual(self.verify(failed), Counter(worker_failure=1, timeout=1))
 
     def test_release_checks_the_full_inventory_and_the_same_confirmed_threshold(self):
         report = copy.deepcopy(self.report)
