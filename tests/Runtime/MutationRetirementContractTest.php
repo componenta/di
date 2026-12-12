@@ -308,7 +308,7 @@ function mutationScenario(string $kind): array
     $builder = (new ContainerBuilder())
         ->addService('source', new Product('old'))
         ->addService('next', new Product('new'))
-        ->addService('unrelated', new \stdClass())
+        ->addFactory('unrelated', static fn(): \stdClass => new \stdClass())
         ->addAlias('parent', 'source')
         ->addAlias('a', 'parent')
         ->addAlias('b', 'parent');
@@ -346,11 +346,16 @@ test('every registration mutation completes invalidation before retired wrappers
         $error = mutationFailure($mutate);
         expect($error)->toBeInstanceOf(MutationRetirementException::class)
             ->and($observed)->toHaveCount(2)
+            ->and($observed[0])->not->toBe($observed[1])
             ->and($observed[0]->source->label)->toBe('new')
             ->and($observed[1]->source->label)->toBe('new')
             ->and(wrapper($container, 'a'))->toBe($observed[0])
             ->and(wrapper($container, 'b'))->toBe($observed[1])
             ->and($container->get('unrelated'))->toBe($unrelated);
+        if ($kind === 'set' || $kind === 'alias') {
+            expect($observed[0]->name)->toBe('a')
+                ->and($observed[1]->name)->toBe('b');
+        }
         if (!$error instanceof MutationRetirementException) {
             throw new LogicException('Expected committed mutation.');
         }
