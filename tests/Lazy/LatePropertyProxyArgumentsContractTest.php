@@ -42,7 +42,7 @@ final class Product
 {
     public string $value = 'ready';
 
-    public function __construct()
+    public function __construct(public string $source = 'default')
     {
         ++Trace::$products;
     }
@@ -160,7 +160,7 @@ function fixture(
         default => $holder . '::NAME',
     };
     $creation = $strategy === 'eager' ? '' : '#[\Componenta\DI\Attribute\\' . $strategy . ']';
-    $source = $make ? sprintf('#[\\%s(Product::class)]', Make::class) : '';
+    $source = $make ? sprintf("#[\\%s(Product::class, ['source' => 'make'])]", Make::class) : '';
     // Weak typing makes a valid native object argument observable even though
     // Proxy's final constructor stores only the converted class string.
     eval(sprintf(
@@ -234,6 +234,7 @@ test('late property Proxy materializes valid native arguments once per phase bef
             ->and(Trace::$products)->toBe($attempt - 1)
             ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue()
             ->and($owner->product->value)->toBe('ready')
+            ->and($owner->product->source)->toBe($make ? 'make' : 'default')
             ->and(Trace::$products)->toBe($attempt);
     }
 })->with(['eager', 'Lazy', 'Proxy'])
@@ -249,7 +250,7 @@ test('Make and Proxy on a parameter evaluate the class argument once per invocat
         declare(strict_types=0);
         namespace %s;
         function %s(
-            #[\Componenta\DI\Attribute\Make(Product::class), \Componenta\DI\Attribute\Proxy(new StringableArgument(''))]
+            #[\Componenta\DI\Attribute\Make(Product::class, ['source' => 'make']), \Componenta\DI\Attribute\Proxy(new StringableArgument(''))]
             Product $product,
         ): Product {
             return $product;
@@ -272,6 +273,7 @@ test('Make and Proxy on a parameter evaluate the class argument once per invocat
             ->and(Trace::$products)->toBe($attempt - 1)
             ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($product))->toBeTrue()
             ->and($product->value)->toBe('ready')
+            ->and($product->source)->toBe('make')
             ->and(Trace::$products)->toBe($attempt);
     }
 })->with(['named callable' => false, 'closure' => true]);
