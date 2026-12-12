@@ -137,6 +137,9 @@ test('custom reflectors and native metadata keep independent attribute plans in 
             $published[] = $plan->usages[0]->target;
         }
         foreach ($published as $declaration) {
+            expect($declaration)->not->toBe($reflector);
+        }
+        foreach ([$reflector, ...$published] as $declaration) {
             $actual = match (true) {
                 $declaration instanceof ReflectionClass => [ReflectionClass::class, $declaration->getName()],
                 $declaration instanceof ReflectionMethod => [ReflectionMethod::class, $declaration->getDeclaringClass()->getName(), $declaration->getName()],
@@ -149,8 +152,7 @@ test('custom reflectors and native metadata keep independent attribute plans in 
                     $declaration->getName(),
                 ],
             };
-            expect($declaration)->not->toBe($reflector)
-                ->and($actual)->toBe($expected);
+            expect($actual)->toBe($expected);
         }
     }
 })->with(['class', 'method', 'property', 'parameter'])
