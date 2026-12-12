@@ -129,10 +129,11 @@ it('initializes bootstrap dependencies when their attribute extension is registe
 });
 
 it('permits a later resolver whose priority cannot intercept an already resolved parameter', function (): void {
+    $observed = null;
     $container = container([
         ConfigKey::ATTRIBUTE_DEFINITIONS => [
-            static function (ContainerInterface $container): AttributeDefinition {
-                $container->get(BootstrapConventionDependency::class);
+            static function (ContainerInterface $container) use (&$observed): AttributeDefinition {
+                $observed = $container->get(BootstrapConventionDependency::class);
                 return new AttributeDefinition(BootstrapConsumer::class);
             },
         ],
@@ -141,16 +142,19 @@ it('permits a later resolver whose priority cannot intercept an already resolved
         ],
     ]);
 
-    expect(fixtureInstance($container->get(BootstrapConventionDependency::class), BootstrapConventionDependency::class)->bootstrapValue)->toBe('fallback')
+    expect(fixtureInstance($observed, BootstrapConventionDependency::class)->bootstrapValue)->toBe('fallback')
+        ->and($container->get(BootstrapConventionDependency::class))->toBe($observed)
         ->and(fixtureInstance($container->make(BootstrapConventionDependency::class), BootstrapConventionDependency::class)->bootstrapValue)->toBe('fallback');
 });
 
 it('permits later extensions unrelated to bootstrap dependencies and metadata only inspection', function (): void {
+    $observed = null;
+    $available = null;
     $container = container([
         ConfigKey::ATTRIBUTE_DEFINITIONS => [
-            static function (ContainerInterface $container): AttributeDefinition {
-                $container->get(BootstrapConsumerHandler::class);
-                $container->has(BootstrapConventionDependency::class);
+            static function (ContainerInterface $container) use (&$observed, &$available): AttributeDefinition {
+                $observed = $container->get(BootstrapConsumerHandler::class);
+                $available = $container->has(BootstrapConventionDependency::class);
                 return new AttributeDefinition(BootstrapConsumer::class);
             },
         ],
@@ -159,7 +163,9 @@ it('permits later extensions unrelated to bootstrap dependencies and metadata on
         ],
     ]);
 
-    expect($container->get(BootstrapConsumerHandler::class))->toBeInstanceOf(BootstrapConsumerHandler::class)
+    expect($observed)->toBeInstanceOf(BootstrapConsumerHandler::class)
+        ->and($container->get(BootstrapConsumerHandler::class))->toBe($observed)
+        ->and($available)->toBeTrue()
         ->and(fixtureInstance($container->make(BootstrapConventionDependency::class), BootstrapConventionDependency::class)->bootstrapValue)->toBe('resolved');
 });
 
