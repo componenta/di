@@ -11,7 +11,7 @@ public function createWithTargetedAttributeDiscovery(Config $config, DependencyD
 
 Both methods accept `Componenta\Config\Config` and `Componenta\Config\DependencyDefinitions`, and return `Componenta\Config\ContainerValue`. Its public readonly `container` property is declared as `Psr\Container\ContainerInterface` and contains a `Componenta\DI\Container` when constructed by this factory; `config` holds the supplied `Config`. The second factory method restricts autoload checks to attributes declared on the current target; it is an alternative to the normal discovery policy.
 
-`ContainerValue::get(string $id, ?string $type = null): mixed` forwards lookup to the container and, when a type is supplied, checks the result against that class or interface. A mismatch throws `Componenta\Config\Exception\InvalidContainerValueException`. This second parameter belongs to `ContainerValue`, not `Container::get()`. For the complete wrapper API, including `find()`, see [Config 4 container helpers](https://github.com/componenta/config/blob/v4.0.0/README.md#container-helpers).
+`ContainerValue::get(string $id): mixed` forwards the lookup to the container. Use `service(string $id, ?string $type = null): object` to check the result against `$type` or, by default, `$id`. A mismatch raises `Componenta\Config\Exception\InvalidContainerValueException`. `findService()` returns `null` for an absent entry and applies the same type check to a registered one. See [Config container helpers](https://github.com/componenta/config/blob/6fbdf331bb095c781bf94c9d052bbe91872efcfb/README.md#container-helpers).
 
 ## Container
 
