@@ -177,6 +177,7 @@ test('property Proxy discovered by a later before handler applies in its pending
             ->and(Trace::$products)->toBe($attempt - 1)
             ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($product))->toBeTrue()
             ->and($product->value)->toBe('initialized')
+            ->and(new ReflectionClass(Product::class)->initializeLazyObject($product))->not->toBe($product)
             ->and($product->value)->toBe('initialized')
             ->and(Trace::$products)->toBe($attempt);
     }
@@ -276,6 +277,7 @@ test('ordinary property Proxy arguments retain their before-constructor material
             ->and(Trace::$products)->toBe(0)
             ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue()
             ->and($owner->product->value)->toBe('initialized')
+            ->and(new ReflectionClass(Product::class)->initializeLazyObject($owner->product))->not->toBe($owner->product)
             ->and($owner->product->value)->toBe('initialized')
             ->and(Trace::$products)->toBe(1);
     } finally {
@@ -392,6 +394,7 @@ test('pending attributes survive repeated refreshes without restoring an inactiv
     foreach ($products as $index => $product) {
         expect($product->value)->toBe('initialized')
             ->and($product->value)->toBe('initialized')
+            ->and(new ReflectionClass(Product::class)->initializeLazyObject($product))->not->toBe($product)
             ->and(Trace::$products)->toBe($index + 1);
     }
 })->with(['eager', 'Lazy', 'Proxy'])->with(['cached plans' => false, 'uncached plans' => true]);
@@ -455,8 +458,10 @@ test('multiple property Proxy discoveries preserve the active before-phase prefi
         ->and($reflection->isUninitializedLazyObject($owner->second))->toBeTrue()
         ->and($owner->product)->not->toBe($owner->second)
         ->and($owner->product->value)->toBe('initialized')
+        ->and(new ReflectionClass(Product::class)->initializeLazyObject($owner->product))->not->toBe($owner->product)
         ->and(Trace::$products)->toBe(1)
         ->and($owner->second->value)->toBe('initialized')
+        ->and($reflection->initializeLazyObject($owner->second))->not->toBe($owner->second)
         ->and(Trace::$products)->toBe(2);
 })->with(['cached plans' => false, 'uncached plans' => true])
     ->with(['late aliases' => false, 'preloaded control' => true]);
@@ -550,6 +555,7 @@ test('property Proxy discovered after completed injection is rejected before sha
         ->and(Trace::$products)->toBe($preloaded ? 0 : 1)
         ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue()
         ->and($owner->product->value)->toBe('initialized')
+        ->and(new ReflectionClass(Product::class)->initializeLazyObject($owner->product))->not->toBe($owner->product)
         ->and(Trace::$products)->toBe($preloaded ? 1 : 2);
 })->with(['cached plans' => false, 'uncached plans' => true])
     ->with(['late alias' => false, 'preloaded control' => true]);
