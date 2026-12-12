@@ -211,11 +211,25 @@ test('successful parameter attribute presence checks do not load unrelated decla
 })->with(['exact declaration' => true, 'inherited first declaration' => false]);
 
 test('loaded trait metadata retains its native instantiation failure', function (): void {
-    $target = new ParameterTarget(new ReflectionParameter(declareTarget('InvalidMetadata'), 0));
+    $parameter = new ReflectionParameter(declareTarget('InvalidMetadata'), 0);
+    $target = new ParameterTarget($parameter);
+    try {
+        $parameter->getAttributes()[0]->newInstance();
+        \PHPUnit\Framework\Assert::fail('Native trait metadata unexpectedly instantiated.');
+    } catch (\Error $native) {
+        $expectedClass = $native::class;
+        $expectedMessage = $native->getMessage();
+    }
 
-    expect($target->hasAttribute(InvalidMetadata::class))->toBeTrue()
-        ->and(fn() => $target->firstAttribute(InvalidMetadata::class))->toThrow(\Error::class)
-        ->and(Label::$constructed)->toBe([]);
+    expect($target->hasAttribute(InvalidMetadata::class))->toBeTrue();
+    try {
+        $target->firstAttribute(InvalidMetadata::class);
+        \PHPUnit\Framework\Assert::fail('Expected the native attribute failure.');
+    } catch (\Error $failure) {
+        expect($failure::class)->toBe($expectedClass)
+            ->and($failure->getMessage())->toBe($expectedMessage);
+    }
+    expect(Label::$constructed)->toBe([]);
 });
 
 test('custom resolvers observe the first declared metadata on both cold and repeated callable invocations', function (bool $uncached): void {
