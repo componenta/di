@@ -47,7 +47,7 @@ final class Observation
     public static bool $armed = false;
     public static int $metadataReads = 0;
     public static int $invoked = 0;
-    /** @var list<string> */
+    /** @var list<list<string>> */
     public static array $values = [];
 }
 
@@ -129,7 +129,7 @@ function target(string $parameters): Closure
 {
     $dto = 'Dto_' . bin2hex(random_bytes(5));
     eval(sprintf(
-        'namespace %s; final class %s { public function __construct(%s) { Observation::$values[] = $role; } }',
+        'namespace %s; final class %s { public function __construct(%s) { Observation::$values[] = func_get_args(); } }',
         __NAMESPACE__,
         $dto,
         $parameters,
@@ -192,7 +192,7 @@ test('successful mapped source checks do not execute diagnostic metadata callbac
     $request = (new ServerRequest('GET', '/'))->withQueryParams(['role' => 'mapped role']);
 
     expect($container->call($target, [ServerRequestInterface::class => $request]))->toBe('mapped role')
-        ->and(Observation::$values)->toBe(['mapped role'])
+        ->and(Observation::$values)->toBe([['mapped role', 'trusted other']])
         ->and(Observation::$invoked)->toBe(1)
         ->and(Observation::$metadataReads)->toBe(0)
         ->and(class_exists(__NAMESPACE__ . '\\' . $source, false))->toBeFalse();
