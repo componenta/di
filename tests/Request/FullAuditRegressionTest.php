@@ -78,11 +78,12 @@ test('request validation provider added after an initial miss is observed withou
         [ServerRequestInterface::class => $request],
     );
 
-    $validator = $this->createMock(ValidatorInterface::class);
-    $validator->expects($this->once())
-        ->method('validate')
-        ->with($this->identicalTo(['value' => 'second']))
-        ->willReturn(true);
+    $validated = [];
+    $validator = $this->createStub(ValidatorInterface::class);
+    $validator->method('validate')->willReturnCallback(static function (iterable $data) use (&$validated): true {
+        $validated[] = $data;
+        return true;
+    });
     $provider = new class ($validator) implements ValidationProviderInterface {
         public function __construct(private readonly ValidatorInterface $validator) {}
 
@@ -100,7 +101,8 @@ test('request validation provider added after an initial miss is observed withou
     );
 
     expect($first)->toBe('first')
-        ->and($second)->toBe('second');
+        ->and($second)->toBe('second')
+        ->and($validated)->toBe([['value' => 'second']]);
 });
 
 test('request caster provider replacement is observed without rebuilding the container', function (): void {
