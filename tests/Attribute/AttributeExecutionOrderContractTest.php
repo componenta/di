@@ -83,6 +83,8 @@ final class OrderedHandler implements AttributeHandlerInterface, ParameterAttrib
 
 abstract class OrderedResult
 {
+    /** @var list<string> */
+    public static array $inputs = [];
     public string $value;
 }
 
@@ -90,9 +92,10 @@ it('rejects a late predecessor before executing it or replaying completed parame
     $suffix = bin2hex(random_bytes(5));
     $attribute = 'LateOrderedFirst_' . $suffix;
     $target = 'OrderedParameter_' . $suffix;
+    OrderedResult::$inputs = [];
     $declaration = $constructor
-        ? 'public function __construct(#[OrderedSecond, %s] string $value) { $this->value = $value; }'
-        : 'public static function read(#[OrderedSecond, %s] string $value): string { return $value; }';
+        ? 'public function __construct(#[OrderedSecond, %s] string $value) { self::$inputs[] = $value; $this->value = $value; }'
+        : 'public static function read(#[OrderedSecond, %s] string $value): string { self::$inputs[] = $value; return $value; }';
     eval(sprintf('namespace %s; final class %s extends OrderedResult { %s }', __NAMESPACE__, $target, sprintf($declaration, $attribute)));
     $class = __NAMESPACE__ . '\\' . $target;
     if (!class_exists($class)) {
@@ -115,7 +118,8 @@ it('rejects a late predecessor before executing it or replaying completed parame
             return new AttributeDefinition(OrderedBootstrapExtension::class);
         });
         expect(fn() => $builder->build())->toThrow(InvalidConfigurationException::class, 'already executed')
-            ->and($log->events)->toBe(['second']);
+            ->and($log->events)->toBe(['second'])
+            ->and(OrderedResult::$inputs)->toBe([]);
         return;
     }
     $container = $builder->build();
@@ -124,10 +128,15 @@ it('rejects a late predecessor before executing it or replaying completed parame
         : $container->call([$class, 'read'], ['value' => 'value']);
 
     expect($resolve)->toThrow(AttributeCompositionException::class)
-        ->and($log->events)->toBe(['second']);
+        ->and($log->events)->toBe(['second'])
+        ->and(OrderedResult::$inputs)->toBe([]);
 
     $result = $resolve();
-    expect($result instanceof OrderedResult ? $result->value : $result)->toBe('value:first:second')
+    if ($constructor) {
+        expect($result)->toBeInstanceOf($class);
+    }
+    expect($constructor && $result instanceof OrderedResult ? $result->value : $result)->toBe('value:first:second')
+        ->and(OrderedResult::$inputs)->toBe(['value:first:second'])
         ->and($log->events)->toBe(['second', 'first', 'second']);
 })->with([
     'constructor' => [true],
