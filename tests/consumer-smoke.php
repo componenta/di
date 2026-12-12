@@ -31,9 +31,9 @@ if ($autoload === false) {
 
 require $autoload;
 
-$packageSource = dirname($autoload) . '/componenta/di/src';
+$packageSource = implode(DIRECTORY_SEPARATOR, [dirname($autoload), 'componenta', 'di', 'src']);
 foreach ([ContainerFactory::class => 'ContainerFactory.php', Container::class => 'Container.php'] as $class => $file) {
-    if ((new ReflectionClass($class))->getFileName() !== $packageSource . '/' . $file) {
+    if ((new ReflectionClass($class))->getFileName() !== $packageSource . DIRECTORY_SEPARATOR . $file) {
         throw new RuntimeException('The smoke test must load DI from the consumer vendor directory.');
     }
 }
