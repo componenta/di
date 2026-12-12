@@ -70,6 +70,7 @@ test('registration ownership probes allow nested lookups without reentering an e
     $state = new class () {
         public bool $armed = false;
         public bool $insideProbe = false;
+        public bool $reentered = false;
         /** @var list<mixed> */
         public array $nested = [];
     };
@@ -78,6 +79,7 @@ test('registration ownership probes allow nested lookups without reentering an e
             return false;
         }
         if ($state->insideProbe) {
+            $state->reentered = true;
             throw new LogicException('The same ownership callback was entered recursively.');
         }
         $state->insideProbe = true;
@@ -96,7 +98,8 @@ test('registration ownership probes allow nested lookups without reentering an e
     $container->addContainer($candidate);
     $state->armed = false;
 
-    expect($state->nested)->not->toBeEmpty();
+    expect($state->reentered)->toBeFalse()
+        ->and($state->nested)->not->toBeEmpty();
     foreach ($state->nested as $result) {
         expect($result)->toBe($read ? $local : true);
     }
@@ -890,6 +893,7 @@ test('external registration stops inspecting ownership once nested work register
         public bool $armed = false;
         public bool $candidateInspected = false;
         public bool $completed = false;
+        public bool $reinspected = false;
         public ?OwnershipContainer $candidate = null;
         public ?Product $warmed = null;
     };
@@ -908,6 +912,7 @@ test('external registration stops inspecting ownership once nested work register
         'candidate.entry' => 'registered',
     ], static function (string $id) use ($state, $complete, $completion): bool {
         if ($state->completed && ($id === 'owner' || $id === 'other.owner')) {
+            $state->reinspected = true;
             throw new LogicException('Completed nested registration must not repeat candidate inspection.');
         }
         if ($id === 'owner') {
@@ -922,6 +927,7 @@ test('external registration stops inspecting ownership once nested work register
     $state->candidate = $candidate;
     $observer = new OwnershipContainer(['owner' => $selected], static function (string $id) use ($state, $complete, $completion): bool {
         if ($state->completed && ($id === 'owner' || $id === 'other.owner')) {
+            $state->reinspected = true;
             throw new LogicException('Completed nested registration must not repeat existing-owner inspection.');
         }
         if ($id !== 'owner') {
@@ -946,6 +952,7 @@ test('external registration stops inspecting ownership once nested work register
     $container->addContainer($candidate);
 
     expect($state->completed)->toBeTrue()
+        ->and($state->reinspected)->toBeFalse()
         ->and($state->warmed)->toEqual(new Product('base:selected'))
         ->and($container->get('entry'))->toBe($state->warmed)
         ->and($container->get('other'))->toBe($unaffected)
