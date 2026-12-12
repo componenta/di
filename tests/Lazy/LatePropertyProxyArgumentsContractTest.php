@@ -342,7 +342,11 @@ test('late property Proxy argument failures keep property diagnostics and stop c
             expect($failure)->toBe($cause);
         } else {
             expect($failure->propertyClass)->toBe($fixture['class'])
-                ->and($failure->propertyName)->toBe('product');
+                ->and($failure->propertyName)->toBe('product')
+                ->and($failure->propertyType)->toBe(Product::class)
+                ->and($failure->property?->class)->toBe($fixture['class'])
+                ->and($failure->property?->name)->toBe('product')
+                ->and($failure->property?->type)->toBe(Product::class);
             if ($kind === 'native type') {
                 expect($failure->getPrevious())->toBeInstanceOf(TypeError::class);
             } else {
