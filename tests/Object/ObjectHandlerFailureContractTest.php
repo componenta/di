@@ -71,6 +71,17 @@ test('object handler failures preserve their cause and identify the failed prope
             ->and($error->getMessage())->toBe($property
                 ? 'Cannot resolve property "' . $class . '::$value": custom handler failed'
                 : 'Failed to resolve service "' . $class . '": custom handler failed');
+        expect($error->serviceId)->toBe($property ? null : $class);
+        if ($property) {
+            expect($error->propertyClass)->toBe($class)
+                ->and($error->propertyName)->toBe('value')
+                ->and($error->propertyType)->toBe('string')
+                ->and($error->property?->class)->toBe($class)
+                ->and($error->property?->name)->toBe('value')
+                ->and($error->property?->type)->toBe('string');
+        } else {
+            expect($error->property)->toBeNull();
+        }
         return;
     }
     throw new LogicException('The failing handler should stop construction.');
