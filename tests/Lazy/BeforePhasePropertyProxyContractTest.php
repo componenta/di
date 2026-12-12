@@ -218,6 +218,10 @@ test('a late Proxy retains before-phase ordering when it owns a class strategy o
 
     $owner = $container->make($fixture['class']);
     Assert::assertInstanceOf(Owner::class, $owner);
+    if ($classProxy) {
+        expect(Trace::$events)->toBe(['loader'])
+            ->and(new ReflectionClass($owner)->isUninitializedLazyObject($owner))->toBeTrue();
+    }
     expect($owner->ready)->toBeTrue()
         ->and(Trace::$events)->toBe($classProxy
             ? ['loader', 'constructor', 'setup']
@@ -359,6 +363,10 @@ test('pending attributes survive repeated refreshes without restoring an inactiv
         Trace::$events = [];
         $owner = $container->make($name);
         Assert::assertInstanceOf($name, $owner);
+        if ($strategy !== 'eager') {
+            expect(Trace::$events)->toBe(['first', 'pending', 'suffix'])
+                ->and(new ReflectionClass($owner)->isUninitializedLazyObject($owner))->toBeTrue();
+        }
         expect($owner->ready)->toBeTrue()
             ->and(Trace::$events)->toBe(['first', 'pending', 'suffix', 'constructor', 'setup'])
             ->and(Trace::$pending)->toHaveCount($attempt)
