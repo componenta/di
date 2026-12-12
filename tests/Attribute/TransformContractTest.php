@@ -506,9 +506,11 @@ test('native inline transform closures keep fresh state without retaining values
         throw new LogicException('Expected the native transform callback.');
     }
     $container = builder()->build();
-    foreach ([10, 20, 30] as $number) {
+    foreach ([10, 20, 30] as $index => $number) {
         $value = new TransientValue($number);
-        expect($container->call($callback, ['value' => $value]))->toBe($number + 1);
+        expect($container->call($callback, ['value' => $value]))->toBe($number + 1)
+            ->and(State::$references)->toHaveCount(($index + 1) * 3)
+            ->and(State::$references[$index * 3]->get())->toBe($value);
         unset($value);
         gc_collect_cycles();
         foreach (State::$references as $reference) {
