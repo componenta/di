@@ -15,6 +15,7 @@ final class Product {}
 final class Provider implements ContainerInterface
 {
     public bool $readAttempted = false;
+    public ?string $returnedId = null;
 
     /** @param Closure():bool $owns */
     public function __construct(private readonly Closure $owns) {}
@@ -30,6 +31,7 @@ final class Provider implements ContainerInterface
         if (!$this->has($id)) {
             throw NotFoundException::forService($id);
         }
+        $this->returnedId = $id;
         return null;
     }
 }
@@ -63,7 +65,8 @@ test('has inspects providers appended during its local miss in registration orde
             ->and($checks)->toBe($earlier ? ['earlier', 'local', 'new'] : ['local', 'new']);
         if ($owns) {
             expect($di->get('preferred.product'))->toBeNull()
-                ->and($new->readAttempted)->toBeTrue();
+                ->and($new->readAttempted)->toBeTrue()
+                ->and($new->returnedId)->toBe('preferred.product');
         }
     } finally {
         spl_autoload_unregister($loader);
