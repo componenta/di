@@ -87,7 +87,22 @@ final class ContextObserver implements ParameterAttributeHandlerInterface
     }
 }
 
-function target(string $parameters): Closure
+function assertSourceConflict(Closure $attempt, string $dto, string $key, string $source, string $parameter): void
+{
+    try {
+        $attempt();
+        throw new \LogicException('Expected a source conflict before dispatch.');
+    } catch (RequestParameterSourceConflictException $error) {
+        expect($error->dtoClass)->toBe(__NAMESPACE__ . '\\' . $dto)
+            ->and($error->key)->toBe($key)
+            ->and($error->source)->toBe(__NAMESPACE__ . '\\' . $source)
+            ->and($error->parameter)->toBe($parameter)
+            ->and($error->getMessage())->toContain($key);
+    }
+}
+
+/** @return array{Closure, string} */
+function target(string $parameters): array
 {
     $dto = 'Dto_' . bin2hex(random_bytes(5));
     eval(sprintf(
@@ -104,7 +119,7 @@ function target(string $parameters): Closure
     if (!$target instanceof Closure) {
         throw new \LogicException('Expected a public request-mapping callback.');
     }
-    return $target;
+    return [$target, $dto];
 }
 
 test('late sources guard every mapped field exposed to a newly dispatched parameter handler', function (
@@ -118,7 +133,7 @@ test('late sources guard every mapped field exposed to a newly dispatched parame
     Observation::$field = $sibling ? 'role' : 'first';
     Observation::reset();
     $source = 'Source_' . bin2hex(random_bytes(5));
-    $target = target(sprintf(
+    [$target, $dto] = target(sprintf(
         '#[%sReveal(%s::class, %s)] public string $first%s, %spublic string $role%s',
         $sibling ? '' : $source . '("trusted"), ',
         $source,
@@ -153,9 +168,14 @@ test('late sources guard every mapped field exposed to a newly dispatched parame
     Observation::$armed = true;
 
     if ($conflict) {
-        expect(fn() => $container->call($target, [ServerRequestInterface::class => $request]))
-            ->toThrow(RequestParameterSourceConflictException::class, Observation::$field)
-            ->and(Observation::$values)->toBe([])
+        assertSourceConflict(
+            static fn() => $container->call($target, [ServerRequestInterface::class => $request]),
+            $dto,
+            Observation::$field,
+            $source,
+            Observation::$field,
+        );
+        expect(Observation::$values)->toBe([])
             ->and(Observation::$handlerArguments)->toBe([])
             ->and(Observation::$constructed)->toBe(0)
             ->and(Observation::$invoked)->toBe(0);
@@ -226,7 +246,7 @@ test('a sibling source revealed by a transformer dependency guards its remaining
     Observation::$sourceIsBinding = $conflict;
     $source = 'SuffixSource_' . bin2hex(random_bytes(5));
     Observation::$source = __NAMESPACE__ . '\\' . $source;
-    $target = target(sprintf(
+    [$target, $dto] = target(sprintf(
         '#[\\Componenta\\DI\\Attribute\\Transform(OBSERVER)] public string $first, #[%s("trusted")] public string $role',
         $source,
     ));
@@ -240,9 +260,14 @@ test('a sibling source revealed by a transformer dependency guards its remaining
     $request = (new ServerRequest('GET', '/'))->withQueryParams(['first' => 'ordinary value', 'role' => 'untrusted']);
 
     if ($conflict) {
-        expect(fn() => $container->call($target, [ServerRequestInterface::class => $request]))
-            ->toThrow(RequestParameterSourceConflictException::class, 'role')
-            ->and(Observation::$values)->toBe([])
+        assertSourceConflict(
+            static fn() => $container->call($target, [ServerRequestInterface::class => $request]),
+            $dto,
+            'role',
+            $source,
+            'role',
+        );
+        expect(Observation::$values)->toBe([])
             ->and(Observation::$suffixValues)->toBe([])
             ->and(Observation::$constructed)->toBe(0)
             ->and(Observation::$invoked)->toBe(0);
@@ -277,7 +302,7 @@ test('unavailable metadata before a late source cannot hide mapped conflicts fro
     $suffix = bin2hex(random_bytes(5));
     $unknown = 'Unavailable_' . $suffix;
     $source = 'LateSource_' . $suffix;
-    $target = target(sprintf(
+    [$target, $dto] = target(sprintf(
         '#[%s] public string $first, #[%s, RevealSourceMarker(%s::class)] public string $role',
         $unknown,
         $source,
@@ -294,9 +319,14 @@ test('unavailable metadata before a late source cannot hide mapped conflicts fro
     $container = $builder->build();
     $request = (new ServerRequest('GET', '/'))->withQueryParams(['first' => 'ordinary', 'role' => 'untrusted']);
 
-    expect(fn() => $container->call($target, [ServerRequestInterface::class => $request]))
-        ->toThrow(RequestParameterSourceConflictException::class, 'role')
-        ->and(Observation::$values)->toBe([])
+    assertSourceConflict(
+        static fn() => $container->call($target, [ServerRequestInterface::class => $request]),
+        $dto,
+        'role',
+        $source,
+        'role',
+    );
+    expect(Observation::$values)->toBe([])
         ->and(Observation::$handlerArguments)->toBe([])
         ->and(Observation::$constructed)->toBe(0)
         ->and(Observation::$invoked)->toBe(0)
@@ -344,9 +374,14 @@ test('a late source guards mapped type keys before a custom handler sees the con
     $request = (new ServerRequest('GET', '/'))->withQueryParams([TypedValue::class => 'untrusted']);
 
     if ($conflict) {
-        expect(fn() => $container->call($target, [ServerRequestInterface::class => $request]))
-            ->toThrow(RequestParameterSourceConflictException::class, TypedValue::class)
-            ->and(Observation::$values)->toBe([])
+        assertSourceConflict(
+            static fn() => $container->call($target, [ServerRequestInterface::class => $request]),
+            $dto,
+            TypedValue::class,
+            $source,
+            'value',
+        );
+        expect(Observation::$values)->toBe([])
             ->and(Observation::$constructed)->toBe(0)
             ->and(Observation::$invoked)->toBe(0);
         $request = $request->withQueryParams([]);
