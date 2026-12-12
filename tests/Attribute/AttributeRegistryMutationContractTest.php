@@ -36,7 +36,10 @@ test('registry selects the nearest inherited definition regardless of registrati
 
 test('registry sealing prevents later definition and capability changes', function (string $operation): void {
     $registry = new AttributeDefinitionRegistry();
+    $original = new AttributeDefinition(RegistryAncestorMarker::class);
+    $registry->register($original);
     $registry->seal();
+    $policies = $registry->policies();
 
     expect(function () use ($registry, $operation): void {
         if ($operation === 'definition') {
@@ -45,6 +48,9 @@ test('registry sealing prevents later definition and capability changes', functi
             $registry->defineCapability(new CapabilityPolicy(RegistryAuditCapability::class, 1));
         }
     })->toThrow(InvalidConfigurationException::class, 'Attribute definition registry is sealed.');
+
+    expect($registry->definitions())->toBe([$original])
+        ->and($registry->policies())->toBe($policies);
 })->with(['definition', 'capability']);
 
 test('registry exposes registered definitions as an ordered list', function (): void {
