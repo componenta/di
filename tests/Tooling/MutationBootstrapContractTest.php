@@ -107,7 +107,7 @@ test('mutation workers leave the PHPUnit result cache untouched', function (): v
     }
 });
 
-test('native cold fixtures apply inherited mutation substitutions without warming collaborators', function (string $target, string $fixture, ?string $scenario): void {
+test('native fixtures apply inherited mutation substitutions without changing unmodified results', function (string $target, string $fixture, ?string $scenario): void {
     $mutationActive = getenv('PEST_MUTATION_TESTING') !== false;
     if ($mutationActive) {
         // Symfony Process needs native file locks while managing child pipes on Windows.
@@ -173,4 +173,8 @@ test('native cold fixtures apply inherited mutation substitutions without warmin
         'bootstrap collaborator' => ['ContainerBootstrapCold.php', null],
         'runtime mutation collaborator' => ['ContainerMutationCold.php', 'alias'],
         'construction retry collaborator' => ['ContainerConstructionRetry.php', 'cache'],
+        'native Init cached' => ['Php85Callbacks/InitNative.php.fixture', 'cached'],
+        'native Init uncached' => ['Php85Callbacks/InitNative.php.fixture', 'uncached'],
+        'native SetUp cached' => ['Php85Callbacks/SetUpNative.php.fixture', 'cached'],
+        'native SetUp uncached' => ['Php85Callbacks/SetUpNative.php.fixture', 'uncached'],
     ]);
