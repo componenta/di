@@ -268,6 +268,7 @@ test('native propertyless diagnostics identify the declared class behind a class
     NativeLazyEligibilityEvents::$events = [];
     $factory = new ProxyFactory();
     $callback = static function (object $target): never {
+        NativeLazyEligibilityEvents::$events[] = 'rejected alias callback';
         throw new LogicException('The callback for a rejected class alias must not run.');
     };
 
