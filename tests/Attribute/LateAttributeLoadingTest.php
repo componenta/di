@@ -261,12 +261,20 @@ test('parameters recognize an attribute loaded by an earlier dependency in the s
         ),
     ];
 
+    expect($creations)->toBe(0)
+        ->and(class_exists(__NAMESPACE__ . '\\' . $attribute, false))->toBeFalse();
     $result = $constructor
         ? $container->make($class, $params)
         : $container->call([$class, 'read'], $params);
 
-    expect($result instanceof LateParameterState ? $result->value : $result)->toBe('loaded')
-        ->and($creations)->toBe(1);
+    if ($constructor) {
+        \PHPUnit\Framework\Assert::assertInstanceOf(LateParameterState::class, $result);
+        expect($result)->toBeInstanceOf($class)
+            ->and($result->value)->toBe('loaded');
+    } else {
+        expect($result)->toBe('loaded');
+    }
+    expect($creations)->toBe(1);
 })->with(['constructor' => true, 'callable' => false]);
 
 test('request mapping detects a source conflict loaded by an earlier DTO dependency', function (): void {
