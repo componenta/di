@@ -102,16 +102,19 @@ test('the pipeline rejects two argument sources before calling either source or 
     $sources = 0;
     $configures = 0;
 
+    $configure = static function () use (&$configures): void {
+        ++$configures;
+    };
+    $resolve = static function () use (&$sources): array {
+        ++$sources;
+        return ['value' => 2];
+    };
+
     expect(fn() => $pipeline->create(
         $class,
         ['value' => 1],
-        configure: static function () use (&$configures): void {
-            ++$configures;
-        },
-        resolveParameters: static function () use (&$sources): array {
-            ++$sources;
-            return ['value' => 2];
-        },
+        configure: $configure,
+        resolveParameters: $resolve,
     ))->toThrow(InvalidConfigurationException::class, 'one source of construction parameters')
         ->and($sources)->toBe(0)
         ->and($configures)->toBe(0);
