@@ -67,7 +67,7 @@ $context = (new ContainerFactory())->create(
 /** @var Container $container */
 $container = $context->container;
 
-$shared = $context->get(Greeting::class, Greeting::class);
+$shared = $context->service(Greeting::class);
 $fresh = $container->make(Greeting::class, ['prefix' => 'Добро пожаловать']);
 
 echo $shared->message, PHP_EOL;

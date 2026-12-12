@@ -38,7 +38,7 @@ test('composed overrides provide concrete scalar and variadic values to DI', fun
         ]],
     );
     $value = (new ContainerFactory())->create($composition->config, $composition->dependencies);
-    $service = $value->get(ConfiguredService::class, ConfiguredService::class);
+    $service = $value->service(ConfiguredService::class);
 
     expect($service->name)->toBe('configured')
         ->and($service->tags)->toBe(['one', 'two'])
