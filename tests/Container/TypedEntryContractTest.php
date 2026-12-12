@@ -39,5 +39,6 @@ test('class-name ids can resolve objects of a different registered class', funct
 
     expect($value)->toBeInstanceOf(Product::class)
         ->and($di->get(LegacyId::class))->toBe($value)
-        ->and($di->make(LegacyId::class, ['label' => 'custom']))->toEqual(new Product('custom'));
+        ->and($di->make(LegacyId::class, ['label' => 'custom']))->toEqual(new Product('custom'))
+        ->and($di->get(LegacyId::class))->toBe($value);
 });
