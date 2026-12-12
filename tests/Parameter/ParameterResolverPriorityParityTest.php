@@ -70,30 +70,35 @@ test('dependency definitions reject non-integer parameter resolver priorities', 
 });
 
 test('higher parameter resolver priorities win in the public resolution pipeline', function (): void {
-    $value = (new ContainerFactory())->create(
-        new Config([], new Environment([])),
-        new DependencyDefinitions([
-            ConfigKey::PARAMETER_RESOLVERS => [
-                4000 => new PriorityResolverB(),
-                5000 => new PriorityResolverA(),
-            ],
-        ]),
-    );
+    $high = new PriorityResolverA();
+    $low = new PriorityResolverB();
+    foreach ([[4000 => $low, 5000 => $high], [5000 => $high, 4000 => $low]] as $resolvers) {
+        $value = (new ContainerFactory())->create(
+            new Config([], new Environment([])),
+            new DependencyDefinitions([ConfigKey::PARAMETER_RESOLVERS => $resolvers]),
+        );
 
-    expect($value->container)->toBeInstanceOf(Container::class);
+        expect($value->container)->toBeInstanceOf(Container::class);
 
-    /** @var Container $container */
-    $container = $value->container;
-    expect(fixtureInstance($container->make(PriorityResolvedTarget::class), PriorityResolvedTarget::class)->value)->toBe('priority-a');
+        /** @var Container $container */
+        $container = $value->container;
+        expect(fixtureInstance($container->make(PriorityResolvedTarget::class), PriorityResolvedTarget::class)->value)->toBe('priority-a');
+    }
 });
 
 test('an omitted resolver priority ties explicit zero in the callable pipeline', function (): void {
-    $pipeline = new ParametersResolver(new AttributePlanBuilder(new AttributeDefinitionRegistry()));
-    $pipeline->add(new PriorityResolverA(), 0);
-    $pipeline->add(new PriorityResolverB());
-    $pipeline->seal();
+    foreach (['priority-a', 'priority-b'] as $first) {
+        $pipeline = new ParametersResolver(new AttributePlanBuilder(new AttributeDefinitionRegistry()));
+        if ($first === 'priority-a') {
+            $pipeline->add(new PriorityResolverA(), 0);
+            $pipeline->add(new PriorityResolverB());
+        } else {
+            $pipeline->add(new PriorityResolverB());
+            $pipeline->add(new PriorityResolverA(), 0);
+        }
+        $pipeline->seal();
 
-    $executor = new CallableExecutor(new CallableResolver((new ContainerBuilder())->build()), $pipeline);
-
-    expect($executor->call(static fn(string $value): string => $value))->toBe('priority-a');
+        $executor = new CallableExecutor(new CallableResolver((new ContainerBuilder())->build()), $pipeline);
+        expect($executor->call(static fn(string $value): string => $value))->toBe($first);
+    }
 });
