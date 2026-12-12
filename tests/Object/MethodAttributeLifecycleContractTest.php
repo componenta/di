@@ -23,6 +23,14 @@ final class MethodLifecycleHandler implements AttributeHandlerInterface
     public array $before = [];
     /** @var list<string> */
     public array $after = [];
+    /** @var list<\WeakReference<object>> */
+    public array $entries = [];
+
+    /** @return list<object|null> */
+    public function products(): array
+    {
+        return array_map(static fn(\WeakReference $entry): ?object => $entry->get(), $this->entries);
+    }
 
     public function handle(object $attribute, Reflector $target, ObjectCreationContext $context): void
     {
@@ -34,6 +42,7 @@ final class MethodLifecycleHandler implements AttributeHandlerInterface
             $this->before[] = $target->getName();
         } else {
             $this->after[] = $target->getName();
+            $this->entries[] = \WeakReference::create($context->entry);
         }
     }
 }
@@ -76,14 +85,20 @@ test('method attributes including private parent methods run once in each regist
         ->and($handler->before)->toBe([])
         ->and($handler->after)->toBe([]);
 
+    $previous = null;
     for ($attempt = 0; $attempt < 2; ++$attempt) {
         $handler->before = [];
         $handler->after = [];
-        $container->make($class);
+        $handler->entries = [];
+        $entry = $container->make($class);
 
         sort($handler->before);
         sort($handler->after);
         expect($handler->before)->toBe(['hook', 'inheritedHook'])
-            ->and($handler->after)->toBe(['hook', 'inheritedHook']);
+            ->and($handler->after)->toBe(['hook', 'inheritedHook'])
+            ->and($entry)->toBeInstanceOf($class)
+            ->and($entry === $previous)->toBeFalse()
+            ->and($handler->products())->toBe([$entry, $entry]);
+        $previous = $entry;
     }
 });
