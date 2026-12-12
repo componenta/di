@@ -122,7 +122,10 @@ test('mutation reports retain real worker outcomes and distinguish incomplete ru
         if (!is_array($report)) {
             throw new RuntimeException('Expected the updated mutation report object.');
         }
+        $expected[3]['result'] = 'untested';
+        $expected[3]['duration_unavailable_reason'] = 'not_recorded_by_pest';
         expect($report['complete'])->toBeTrue()
+            ->and($report['outcomes'])->toBe($expected)
             ->and($report['score_without_timeouts'])->toBe(25)
             ->and(is_int($report['pest_score']) || is_float($report['pest_score']))->toBeTrue()
             ->and($report['pest_score'])->toEqual($suite->score())
