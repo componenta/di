@@ -173,6 +173,7 @@ test('property Proxy discovered by a later before handler applies in its pending
         $product = $owner->product;
         expect(Trace::$events)->toBe(['loader', 'constructor', 'property', 'setup'])
             ->and(Trace::$attributes)->toBe($attempt)
+            ->and(new ReflectionClass($owner)->initializeLazyObject($owner) === $owner)->toBe($strategy !== 'Proxy')
             ->and(Trace::$products)->toBe($attempt - 1)
             ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($product))->toBeTrue()
             ->and($product->value)->toBe('initialized')
@@ -268,6 +269,7 @@ test('ordinary property Proxy arguments retain their before-constructor material
         expect(Trace::$events)->toBe($strategy === 'eager' ? ['proxy argument', 'constructor', 'setup'] : ['proxy argument'])
             ->and($owner->ready)->toBeTrue()
             ->and(Trace::$events)->toBe(['proxy argument', 'constructor', 'setup'])
+            ->and(new ReflectionClass($owner)->initializeLazyObject($owner) === $owner)->toBe($strategy !== 'Proxy')
             ->and(Trace::$products)->toBe(0)
             ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue()
             ->and($owner->product->value)->toBe('initialized')
@@ -375,6 +377,7 @@ test('pending attributes survive repeated refreshes without restoring an inactiv
             ->and(Trace::$events)->toBe(['first', 'pending', 'suffix', 'constructor', 'setup'])
             ->and(Trace::$pending)->toHaveCount($attempt)
             ->and(array_all(Trace::$pending, static fn(WeakReference $reference): bool => $reference->get() === null))->toBeTrue()
+            ->and(new ReflectionClass($owner)->initializeLazyObject($owner) === $owner)->toBe($strategy !== 'Proxy')
             ->and(Trace::$products)->toBe(0)
             ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue();
         $products[] = $owner->product;
