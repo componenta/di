@@ -94,7 +94,10 @@ test('a custom property Proxy discovered after its before phase rejects publicat
         ->and($trace->constructions)->toBe(2)
         ->and($trace->handlers)->toBe(1);
 
-    expect($container->make($class))->not->toBe($shared)
+    $fresh = $container->make($class);
+    expect($fresh)->toBeInstanceOf($class)
+        ->and($fresh)->not->toBe($shared)
+        ->and($container->get($class))->toBe($shared)
         ->and($trace->constructions)->toBe(3)
         ->and($trace->handlers)->toBe(2);
 })->with(['cached plans' => false, 'uncached plans' => true]);
