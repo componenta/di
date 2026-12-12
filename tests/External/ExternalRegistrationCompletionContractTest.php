@@ -650,6 +650,8 @@ test('external registration refreshes a candidate answer that used an earlier re
     $container->addContainer($candidate);
 
     $checksDuringRegistration = $state->candidateChecks;
+    expect($container->has('feature'))->toBeTrue()
+        ->and($container->get('feature'))->toBeTrue();
     if ($readByValue !== null) {
         expect($container->get('owner'))->toBe($replacement)
             ->and($container->get('entry'))->toEqual(new Product('base:replacement'));
@@ -658,8 +660,6 @@ test('external registration refreshes a candidate answer that used an earlier re
             ->and($container->get('entry'))->toBe($warm);
     }
     expect($checksDuringRegistration)->toBe($readByValue === null ? 1 : 2);
-    expect($container->has('feature'))->toBeTrue()
-        ->and($container->get('feature'))->toBeTrue();
 })->with([
     'availability before first provider' => [false, false],
     'cached value before first provider' => [false, true],
