@@ -77,8 +77,12 @@ test('native static array callables keep PHP precedence over a same-named contai
 
 test('request validation retries a transient provider lookup failure on the next resolution', function (): void {
     $validation = new class () implements ValidationProviderInterface {
+        /** @var list<string> */
+        public array $requests = [];
+
         public function provide(string $entryId): ?ValidatorInterface
         {
+            $this->requests[] = $entryId;
             return null;
         }
     };
@@ -113,7 +117,11 @@ test('request validation retries a transient provider lookup failure on the next
     $container = (new ContainerBuilder())->build();
     $container->addContainer($external);
     $request = (new ServerRequest('POST', '/'))->withParsedBody(['value' => 'ok']);
-    $callable = static fn(#[MapRequestPayload] TransientValidationDto $dto): string => $dto->value;
+    $received = [];
+    $callable = static function (#[MapRequestPayload] TransientValidationDto $dto) use (&$received): string {
+        $received[] = $dto->value;
+        return $dto->value;
+    };
     $params = [ServerRequestInterface::class => $request];
 
     try {
@@ -123,10 +131,14 @@ test('request validation retries a transient provider lookup failure on the next
         expect($exception->getMessage())->toContain('transient validation lookup')
             ->and($exception->getPrevious())->toBe($cause);
     }
-    expect($external->lookups)->toBe(1);
+    expect($external->lookups)->toBe(1)
+        ->and($validation->requests)->toBe([])
+        ->and($received)->toBe([]);
 
     $external->fail = false;
 
     expect($container->call($callable, $params))->toBe('ok')
-        ->and($external->lookups)->toBe(2);
+        ->and($external->lookups)->toBe(2)
+        ->and($validation->requests)->toBe([TransientValidationDto::class])
+        ->and($received)->toBe(['ok']);
 });
