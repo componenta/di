@@ -269,7 +269,10 @@ test('ordinary property Proxy arguments retain their before-constructor material
             ->and($owner->ready)->toBeTrue()
             ->and(Trace::$events)->toBe(['proxy argument', 'constructor', 'setup'])
             ->and(Trace::$products)->toBe(0)
-            ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue();
+            ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue()
+            ->and($owner->product->value)->toBe('initialized')
+            ->and($owner->product->value)->toBe('initialized')
+            ->and(Trace::$products)->toBe(1);
     } finally {
         spl_autoload_unregister($autoload);
     }
@@ -359,6 +362,7 @@ test('pending attributes survive repeated refreshes without restoring an inactiv
     $container = $builder->build();
     expect($container->has($name))->toBeTrue()->and(Trace::$pending)->toBe([]);
 
+    $products = [];
     foreach ([1, 2] as $attempt) {
         Trace::$events = [];
         $owner = $container->make($name);
@@ -373,6 +377,14 @@ test('pending attributes survive repeated refreshes without restoring an inactiv
             ->and(array_all(Trace::$pending, static fn(WeakReference $reference): bool => $reference->get() === null))->toBeTrue()
             ->and(Trace::$products)->toBe(0)
             ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue();
+        $products[] = $owner->product;
+    }
+
+    expect($products[0])->not->toBe($products[1]);
+    foreach ($products as $index => $product) {
+        expect($product->value)->toBe('initialized')
+            ->and($product->value)->toBe('initialized')
+            ->and(Trace::$products)->toBe($index + 1);
     }
 })->with(['eager', 'Lazy', 'Proxy'])->with(['cached plans' => false, 'uncached plans' => true]);
 
