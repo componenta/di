@@ -486,7 +486,7 @@ test('a transformer cannot reveal an earlier provider and replay a completed cal
     };
     $container = builder()->addAttributeDefinition(cacheControlDefinition($customRule))->build();
     expect(fn() => $container->call($callback, ['value' => 'input']))
-        ->toThrow(AttributeCompositionException::class)
+        ->toThrow(AttributeCompositionException::class, 'was already executed')
         ->and(State::$inputs)->toBe(['input']);
 })->with(['default discovery' => false, 'unrelated composition rule' => true]);
 
