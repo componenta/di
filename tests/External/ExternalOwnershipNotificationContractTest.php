@@ -42,7 +42,7 @@ test('external change notifications require the reporting provider to be registe
     $di = new ContainerBuilder()->build();
     $provider = new Provider(['owner' => decoration('unregistered')]);
     if ($registerOther) {
-        $di->addContainer(new Provider(['owner' => decoration('registered')]));
+        $di->addContainer(clone $provider);
     }
 
     expect(fn() => $di->notifyExternalEntriesChanged($provider, 'owner'))
