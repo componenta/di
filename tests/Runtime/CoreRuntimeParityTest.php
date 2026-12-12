@@ -257,14 +257,23 @@ test('external takeover invalidates transitive deferred callable dependents', fu
 test('external containers own shared get while fresh make keeps the local runtime definition', function (): void {
     $external = new class () implements ContainerInterface {
         public int $hasCalls = 0;
+        public bool $making = false;
+        /** @var list<string> */
+        public array $makeQueries = [];
 
         public function get(string $id): mixed
         {
+            if ($this->making && $id === 'runtime.owned') {
+                $this->makeQueries[] = 'get';
+            }
             return new RuntimeDefinitionOwnershipValue('external');
         }
 
         public function has(string $id): bool
         {
+            if ($this->making && $id === 'runtime.owned') {
+                $this->makeQueries[] = 'has';
+            }
             ++$this->hasCalls;
             return $id === 'runtime.owned';
         }
@@ -282,7 +291,12 @@ test('external containers own shared get while fresh make keeps the local runtim
     $has = $container->has('runtime.owned');
     $hasCalls = $external->hasCalls;
     $shared = $container->get('runtime.owned');
-    $fresh = $container->make('runtime.owned');
+    $external->making = true;
+    try {
+        $fresh = $container->make('runtime.owned');
+    } finally {
+        $external->making = false;
+    }
     if (!$shared instanceof RuntimeDefinitionOwnershipValue
         || !$fresh instanceof RuntimeDefinitionOwnershipValue
     ) {
@@ -292,5 +306,6 @@ test('external containers own shared get while fresh make keeps the local runtim
     expect($has)->toBeTrue()
         ->and($hasCalls)->toBe(1)
         ->and($shared->source)->toBe('external')
-        ->and($fresh->source)->toBe('local');
+        ->and($fresh->source)->toBe('local')
+        ->and($external->makeQueries)->toBe([]);
 });
