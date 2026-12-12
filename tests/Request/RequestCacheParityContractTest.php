@@ -304,6 +304,11 @@ test('warmed mapping plans read current provider bindings and validate raw data 
             ->and($replacement->seen)->toBe([['value' => 'raw'], ['value' => 'raw']]);
         $replacement->reject = false;
         expect($container->call([$consumer, 'cast'], [ServerRequestInterface::class => $request->withQueryParams(['value' => 'next'])]))->toBe('second:next');
+        expect($consumer->calls)->toBe(3)
+            ->and($first->seen)->toBe(['raw'])
+            ->and($second->seen)->toBe(['raw', 'next'])
+            ->and($validation->seen)->toBe([['value' => 'raw']])
+            ->and($replacement->seen)->toBe([['value' => 'raw'], ['value' => 'raw'], ['value' => 'next']]);
         $outcomes[] = [$error, $consumer->calls, $first->seen, $second->seen, $validation->seen, $replacement->seen];
     }
     expect($outcomes[0])->toBe($outcomes[1]);

@@ -52,11 +52,13 @@ final class MappingConsumer
     }
 }
 
-final class InputValidationProvider implements ValidationProviderInterface
+final readonly class InputValidationProvider implements ValidationProviderInterface
 {
+    public function __construct(private ValidatorInterface $validator) {}
+
     public function provide(string $entryId): ?ValidatorInterface
     {
-        return $entryId === Input::class ? new Validator(['name' => new Required()]) : null;
+        return $entryId === Input::class ? $this->validator : null;
     }
 }
 
@@ -105,7 +107,8 @@ test('request casting observes provider failures and recovers after replacement 
 test('request mapping observes validation provider failures before construction and recovers on a warmed callable', function (bool $throws): void {
     Input::$constructed = 0;
     try {
-        $container = (new ContainerBuilder())->addService(ValidationProviderInterface::class, new InputValidationProvider())->build();
+        $validator = new Validator(['name' => new Required()]);
+        $container = (new ContainerBuilder())->addService(ValidationProviderInterface::class, new InputValidationProvider($validator))->build();
         $consumer = new MappingConsumer();
         $request = (new ServerRequest('GET', '/'))->withQueryParams(['name' => 'first']);
         $parameters = [ServerRequestInterface::class => $request];
@@ -132,7 +135,12 @@ test('request mapping observes validation provider failures before construction 
         expect($consumer->calls)->toBe(1)
             ->and(Input::$constructed)->toBe(1);
 
-        $container->set(ValidationProviderInterface::class, new InputValidationProvider());
+        $replacement = $this->createMock(ValidatorInterface::class);
+        $replacement->expects($this->atLeastOnce())
+            ->method('validate')
+            ->with($this->identicalTo(['name' => 'second']))
+            ->willReturnCallback(new Validator(['name' => new Required()])->validate(...));
+        $container->set(ValidationProviderInterface::class, new InputValidationProvider($replacement));
         expect($container->call($consumer, [ServerRequestInterface::class => $request->withQueryParams(['name' => 'second'])]))->toBe('second')
             ->and($consumer->calls)->toBe(2)
             ->and(Input::$constructed)->toBe(2);
