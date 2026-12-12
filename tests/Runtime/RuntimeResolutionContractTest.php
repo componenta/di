@@ -128,7 +128,8 @@ test('a non-object make failure permits retry and preserves the shared factory v
             },
         ],
     ]);
-    expect($container->get('factory.result'))->toBe($result);
+    expect($container->get('factory.result'))->toBe($result)
+        ->and($calls)->toBe(1);
 
     try {
         $container->make('factory.result');
@@ -139,8 +140,13 @@ test('a non-object make failure permits retry and preserves the shared factory v
             ->and($failure->getPrevious())->toBeNull();
     }
 
+    expect($calls)->toBe(2)
+        ->and($container->get('factory.result'))->toBe($result)
+        ->and($calls)->toBe(2);
+
     $fresh = new \stdClass();
     expect($container->make('factory.result', ['result' => $fresh]))->toBe($fresh)
+        ->and($calls)->toBe(3)
         ->and($container->get('factory.result'))->toBe($result)
         ->and($calls)->toBe(3);
 })->with([
