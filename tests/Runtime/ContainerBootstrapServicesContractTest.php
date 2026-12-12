@@ -141,6 +141,12 @@ test('replacing parameter resolvers keeps object attribute processing available'
 test('nullable fallback resolves an unavailable interface without a declared default', function (): void {
     $container = (new ContainerBuilder())->build();
 
-    expect($container->call(static fn(?MissingOptionalBootstrapService $dependency): mixed => $dependency))
-        ->toBeNull();
+    $received = [];
+    $target = static function (?MissingOptionalBootstrapService $dependency) use (&$received): mixed {
+        $received[] = $dependency;
+        return $dependency;
+    };
+
+    expect($container->call($target))->toBeNull()
+        ->and($received)->toBe([null]);
 });
