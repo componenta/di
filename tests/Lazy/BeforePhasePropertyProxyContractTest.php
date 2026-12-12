@@ -540,6 +540,10 @@ test('property Proxy discovered after completed injection is rejected before sha
         ->and(Trace::$products)->toBe($preloaded ? 0 : 1)
         ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue()
         ->and($container->get($name))->toBe($owner)
+        ->and(Trace::$events)->toBe($events)
+        ->and(Trace::$attributes)->toBe($preloaded ? 1 : 2)
+        ->and(Trace::$products)->toBe($preloaded ? 0 : 1)
+        ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue()
         ->and($owner->product->value)->toBe('initialized')
         ->and(Trace::$products)->toBe($preloaded ? 1 : 2);
 })->with(['cached plans' => false, 'uncached plans' => true])
