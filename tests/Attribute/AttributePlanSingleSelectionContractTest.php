@@ -75,6 +75,7 @@ test('a plan exposes absence and one usage without inventing a default selection
 
     expect($empty->one(ValueTransformer::class))->toBeNull()
         ->and($empty->has(ValueTransformer::class))->toBeFalse()
+        ->and($single->all(ValueTransformer::class))->toHaveCount(1)
         ->and($single->one(ValueTransformer::class))->toBe($single->all(ValueTransformer::class)[0])
         ->and($single->one(ValueTransformer::class)?->definition)->toBe($definition)
         ->and($single->one(ValueProvider::class))->toBeNull()
@@ -86,8 +87,13 @@ test('singular plan selection refuses two usages even when the capability permit
     $registry = new AttributeDefinitionRegistry();
     $registry->register(new AttributeDefinition(PlanSelectionTag::class, capabilities: [ValueTransformer::class]));
     $plan = (new AttributePlanBuilder($registry))->build((new ReflectionFunction(__NAMESPACE__ . '\\planSelectionTwo'))->getParameters()[0]);
+    $usages = $plan->usages;
+
+    expect($usages)->toHaveCount(2)
+        ->and($usages[0] === $usages[1])->toBeFalse();
 
     expect($plan->all(ValueTransformer::class))->toHaveCount(2)
+        ->toBe($usages)
         ->and(fn() => $plan->one(ValueTransformer::class))
         ->toThrow(AttributeCompositionException::class, 'Capability "' . ValueTransformer::class . '" is not singular in this plan.')
         ->and(fn() => (new AttributeSet($plan->usages))->one(ValueTransformer::class))
