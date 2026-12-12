@@ -24,10 +24,13 @@ test('reusing dependency definitions with referenced sections preserves keyed in
     $first = $factory->create($config, $definitions)->container;
     $second = $factory->create($config, $definitions)->container;
 
-    expect($first->has('configured-product'))->toBeTrue()
+    expect($second)->not->toBe($first)
+        ->and($first->has('configured-product'))->toBeTrue()
         ->and($second->has('configured-product'))->toBeTrue()
         ->and($first->get('configured-product'))->toBeInstanceOf(stdClass::class)
+        ->and($first->get('configured-product'))->toBe($first->get(stdClass::class))
         ->and($second->get('configured-product'))->toBeInstanceOf(stdClass::class)
+        ->and($second->get('configured-product'))->toBe($second->get(stdClass::class))
         ->and($invokables)->toBe(['configured-product' => stdClass::class])
         ->and($definitions->sections)->toBe(['invokables' => ['configured-product' => stdClass::class]]);
 });
