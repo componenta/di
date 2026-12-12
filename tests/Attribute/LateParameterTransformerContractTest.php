@@ -46,6 +46,9 @@ final class OrderedAppendValue extends AppendValue
 
 final class AppendValueHandler implements AttributeHandlerInterface, ParameterAttributeHandlerInterface
 {
+    /** @var list<string> */
+    public array $suffixes = [];
+
     /** @param Closure():void|null $load */
     public function __construct(private ?Closure $load = null) {}
 
@@ -75,6 +78,7 @@ final class AppendValueHandler implements AttributeHandlerInterface, ParameterAt
     }
     private function transform(AppendValue $attribute, string $value): string
     {
+        $this->suffixes[] = $attribute->suffix;
         $this->load?->__invoke();
         $this->load = null;
         return $value . $attribute->suffix;
@@ -112,8 +116,9 @@ it('applies transformers loaded by the current source without replaying complete
         $load();
     }
     $sources = 0;
+    $handler = new AppendValueHandler($loadDuringTransformer ? $load : null);
     $builder = (new ContainerBuilder())
-        ->addAttributeDefinition(new AttributeDefinition(AppendValue::class, new AppendValueHandler($loadDuringTransformer ? $load : null), [ValueTransformer::class], after: [ValueProvider::class]))
+        ->addAttributeDefinition(new AttributeDefinition(AppendValue::class, $handler, [ValueTransformer::class], after: [ValueProvider::class]))
         ->addFactory('value', static function () use ($preloaded, $load, $loadDuringTransformer, &$sources): string {
             ++$sources;
             if (!$preloaded && !$loadDuringTransformer) {
@@ -135,10 +140,12 @@ it('applies transformers loaded by the current source without replaying complete
     }
     $container = $builder->build();
     if ($bootstrap) {
-        expect($results)->toBe(['source:known:late']);
+        expect($results)->toBe(['source:known:late'])
+            ->and($handler->suffixes)->toBe([':known', ':late']);
     }
     for ($i = count($results); $i < 2; ++$i) {
         $results[] = $resolve($container);
+        expect($handler->suffixes)->toBe($i === 0 ? [':known', ':late'] : [':known', ':late', ':known', ':late']);
     }
     expect($results)->toBe(['source:known:late', 'source:known:late'])->and($sources)->toBe(1);
 })->with([
