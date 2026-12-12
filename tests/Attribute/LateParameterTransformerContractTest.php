@@ -184,6 +184,12 @@ test('late parameter transformers materialize in the recomposed order', function
         ->and(OrderedAppendValue::$materialized)->toBe([':start', ':middle', ':finish']);
 })->with(['attribute constructor' => true, 'transformer handler' => false]);
 
+final class MappedTransformerEvents
+{
+    /** @var list<string> */
+    public static array $calls = [];
+}
+
 it('rechecks mapped input provenance when the current transformer loads a source attribute', function (): void {
     $suffix = bin2hex(random_bytes(5));
     $attribute = 'LateMappedSource_' . $suffix;
@@ -193,9 +199,15 @@ it('rechecks mapped input provenance when the current transformer loads a source
         <<<'PHP'
         namespace %s;
         final class %s extends TransformedValueState {
-            public function __construct(#[AppendValue(":known"), %s(":late")] string $value) { $this->value = $value; }
+            public function __construct(#[AppendValue(":known"), %s(":late")] string $value) {
+                MappedTransformerEvents::$calls[] = 'constructor';
+                $this->value = $value;
+            }
         }
-        function %s(#[\Componenta\DI\Attribute\MapRequestPayload] %s $dto): string { return $dto->value; }
+        function %s(#[\Componenta\DI\Attribute\MapRequestPayload] %s $dto): string {
+            MappedTransformerEvents::$calls[] = 'body';
+            return $dto->value;
+        }
         PHP,
         __NAMESPACE__,
         $target,
@@ -214,6 +226,16 @@ it('rechecks mapped input provenance when the current transformer loads a source
             ->withParsedBody(['value' => 'payload']),
     ];
 
-    expect(fn() => $container->call(__NAMESPACE__ . '\\' . $function, $params))
-        ->toThrow(\Componenta\DI\Exception\RequestParameterSourceConflictException::class, 'value');
+    MappedTransformerEvents::$calls = [];
+    try {
+        $container->call(__NAMESPACE__ . '\\' . $function, $params);
+        \PHPUnit\Framework\Assert::fail('Expected the declared DTO source to reject mapped input.');
+    } catch (\Componenta\DI\Exception\RequestParameterSourceConflictException $failure) {
+        expect($failure->dtoClass)->toBe(__NAMESPACE__ . '\\' . $target)
+            ->and($failure->key)->toBe('value')
+            ->and($failure->source)->toBe(__NAMESPACE__ . '\\' . $attribute)
+            ->and($failure->parameter)->toBe('value')
+            ->and($failure->getMessage())->toContain('value');
+    }
+    expect(MappedTransformerEvents::$calls)->toBe([]);
 });
