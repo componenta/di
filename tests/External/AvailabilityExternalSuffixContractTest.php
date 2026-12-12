@@ -105,11 +105,16 @@ test('an appended miss can make the local entry available without replaying its 
     $legacy = __NAMESPACE__ . '\\Legacy_' . bin2hex(random_bytes(5));
     $di->alias('preferred.product', $legacy);
     $calls = 0;
+    $shared = new Product();
+    $current = new Product();
     $published = false;
-    $new = new Provider(static function () use ($di, $kind, $legacy, &$published): bool {
+    $new = new Provider(static function () use ($di, $kind, $legacy, $shared, &$published): bool {
+        if ($published) {
+            return false;
+        }
         match ($kind) {
             'definition' => $di->set('preferred.product', Definition::factory(static fn(): Product => new Product())),
-            'shared' => $di->set('preferred.product', new Product()),
+            'shared' => $di->set('preferred.product', $shared),
             'retarget' => $di->alias('preferred.product', 'product.current'),
             'declared' => class_alias(Product::class, $legacy, false),
             default => throw new \LogicException('Unknown local entry fixture.'),
@@ -117,7 +122,7 @@ test('an appended miss can make the local entry available without replaying its 
         $published = true;
         return false;
     });
-    $di->set('product.current', new Product());
+    $di->set('product.current', $current);
     $loader = static function (string $name) use ($di, $legacy, $new, &$calls): void {
         if ($name === $legacy) {
             ++$calls;
@@ -132,6 +137,16 @@ test('an appended miss can make the local entry available without replaying its 
             ->and($published)->toBeTrue();
     } finally {
         spl_autoload_unregister($loader);
+    }
+
+    $resolved = $di->get('preferred.product');
+    expect($resolved)->toBeInstanceOf(Product::class);
+    if ($kind === 'shared') {
+        expect($resolved)->toBe($shared);
+    } elseif ($kind === 'retarget') {
+        expect($resolved)->toBe($current);
+    } elseif ($kind === 'declared') {
+        expect(class_exists($legacy, false))->toBeTrue();
     }
 })->with(['definition', 'shared', 'retarget', 'declared']);
 
