@@ -104,7 +104,9 @@ test('a later provider registered during lookup preserves a cached delegator own
     $di->addContainer($first);
     $warm = $di->get('product');
 
-    $later = new Provider(['owner' => decoration('later')]);
+    expect($warm)->toEqual(new Product('original'));
+    $marker = decoration('registered');
+    $later = new Provider(['owner' => decoration('later'), 'later.entry' => $marker]);
     $first->inspect = static function (string $id) use ($di, $first, $later): void {
         if ($id === 'owner') {
             $first->inspect = null;
@@ -113,6 +115,8 @@ test('a later provider registered during lookup preserves a cached delegator own
     };
 
     expect($di->has('owner'))->toBeTrue()
+        ->and($di->has('later.entry'))->toBeTrue()
+        ->and($di->get('later.entry'))->toBe($marker)
         ->and($di->get('owner'))->toBe($original)
         ->and($di->get('product'))->toBe($warm);
 });
