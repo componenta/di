@@ -103,14 +103,19 @@ class Ancestor
 
 test('extension service definitions retain their registered route when native dispatch is abstract', function (bool $method): void {
     $owner = AbstractExtensionDispatch::class;
+    $factory = new Ancestor(false);
     $builder = (new ContainerBuilder())->addService('extension.label', 'configured');
     $builder->addService(
         $method ? $owner : $owner . '::build',
-        $method ? new Ancestor(false) : new SelectedResolver('ancestor:configured'),
+        $method ? $factory : new SelectedResolver('ancestor:configured'),
     );
     $di = $builder->addParameterResolver($method ? [$owner, 'build'] : $owner . '::build', 1500)->build();
 
     expect($di->call(static fn(string $selected): string => $selected))->toBe('ancestor:configured');
+    if ($method) {
+        expect($factory->calls)->toBe(1)
+            ->and($factory->received)->toBe($di);
+    }
 })->with(['method array' => true, 'exact string' => false]);
 
 final class Child extends Ancestor
