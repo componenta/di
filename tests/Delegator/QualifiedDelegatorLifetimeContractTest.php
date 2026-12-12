@@ -125,7 +125,8 @@ test('qualified static delegator receivers remain owned until dependent pipeline
                 throw new LogicException('Expected the committed retirement failure.');
             }
             expect($failure->causes)->toBe([$cause, $cause])
-                ->and($failure->getPrevious())->toBe($cause);
+                ->and($failure->getPrevious())->toBe($cause)
+                ->and($failure->id)->toBe('qualified.decorator');
         } else {
             expect($failure)->toBeNull();
         }
