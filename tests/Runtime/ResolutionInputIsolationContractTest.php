@@ -501,6 +501,8 @@ test('a factory published while selecting the fallback receives the original ref
 
 test('a creation argument helper cannot rebind the literal later consumed by the constructor', function (bool $cycle): void {
     $observer = new class ($cycle) implements AttributeHandlerInterface {
+        public bool $observed = false;
+
         public function __construct(private readonly bool $cycle) {}
 
         public function handle(object $attribute, Reflector $target, ObjectCreationContext $context): void
@@ -510,6 +512,7 @@ test('a creation argument helper cannot rebind the literal later consumed by the
                 throw new LogicException('Expected an explicit constructor argument.');
             }
             formatLocalCopy(['payload' => $payload], $this->cycle);
+            $this->observed = true;
         }
     };
     $container = (new ContainerBuilder())->addAttributeDefinition(new AttributeDefinition(
@@ -527,7 +530,8 @@ test('a creation argument helper cannot rebind the literal later consumed by the
     $entry = fixtureInstance($container->make(Product::class, ['payload' => $payload]), Product::class);
     expect(observedLabel($entry->payload, $cycle))->toBe('original')
         ->and($label)->toBe('original')
-        ->and($entry->payload['identity'])->toBe($identity);
+        ->and($entry->payload['identity'])->toBe($identity)
+        ->and($observer->observed)->toBeTrue();
 })->with(['nested slot' => false, 'recursive array' => true]);
 
 #[ObserveArguments]
