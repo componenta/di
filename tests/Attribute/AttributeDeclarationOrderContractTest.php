@@ -76,17 +76,32 @@ final class SyntheticLabel extends ReflectionAttribute
     /** @return array{string} */
     public function getArguments(): array
     {
+        ++$this->reads;
         return [$this->value];
     }
 
     public function isRepeated(): bool
     {
+        ++$this->reads;
         return false;
     }
 
     public function newInstance(): Label
     {
+        ++$this->reads;
         return new Label($this->value);
+    }
+
+    public function getTarget(): int
+    {
+        ++$this->reads;
+        return Attribute::TARGET_CLASS;
+    }
+
+    public function __toString(): string
+    {
+        ++$this->reads;
+        return Label::class;
     }
 }
 
