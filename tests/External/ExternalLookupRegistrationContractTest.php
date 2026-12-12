@@ -146,8 +146,10 @@ test('recursive ownership checks do not enumerate provider permutations', functi
     $di = container();
     $providers = 8;
     $checks = 0;
+    $observed = [];
     for ($i = 0; $i < $providers; ++$i) {
-        $di->addContainer(new LookupContainer(static function () use ($di, &$checks, $lookups, $limit): bool {
+        $di->addContainer(new LookupContainer(static function () use ($di, &$checks, &$observed, $i, $lookups, $limit): bool {
+            $observed[$i] = true;
             if (++$checks > $limit) {
                 throw new LogicException('Too many ownership checks for one lookup.');
             }
@@ -158,8 +160,14 @@ test('recursive ownership checks do not enumerate provider permutations', functi
         }));
     }
 
-    expect($di->has('entry'))->toBeFalse()
-        ->and($checks)->toBeLessThanOrEqual($limit);
+    $observed = [];
+    $available = $di->has('entry');
+    $participants = array_keys($observed);
+    sort($participants);
+
+    expect($available)->toBeFalse()
+        ->and($checks)->toBeLessThanOrEqual($limit)
+        ->and($participants)->toBe([0, 1, 2, 3, 4, 5, 6, 7]);
 })->with([
     'one lookup per probe' => [1, 8 ** 3],
     'repeated lookups per probe' => [2, 8 ** 4],
