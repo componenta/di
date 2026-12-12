@@ -181,6 +181,8 @@ final class WriteOnlyTarget
 
 final class WiderSetterTarget
 {
+    /** @var list<int|string> */
+    public array $received = [];
     public int $assignments = 0;
     private int $stored = 0;
 
@@ -188,6 +190,7 @@ final class WiderSetterTarget
     public int $number {
         get => $this->stored;
         set(int|string $value) {
+            $this->received[] = $value;
             ++$this->assignments;
             $this->stored = (int) $value;
         }
@@ -265,6 +268,7 @@ test('property transforms retain native wider setter input semantics', function 
     Assert::assertInstanceOf(WiderSetterTarget::class, $target);
     expect($target->number)->toBe(42)
         ->and($target->assignments)->toBe(1)
+        ->and($target->received)->toBe(['42'])
         ->and(State::$inputs)->toBe(['  42  ']);
 })->with(['cached plans' => false, 'uncached plans' => true]);
 
