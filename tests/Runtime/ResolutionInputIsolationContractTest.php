@@ -182,18 +182,23 @@ function observedLabel(array $payload, bool $cycle): mixed
 
 test('editing an argument snapshot cannot change nested input for a later resolver or the caller', function (bool $constructor, bool $cycle): void {
     $container = new ContainerBuilder()
-        ->addAttributeDefinition(new AttributeDefinition(ObserveArguments::class, new class ($cycle) implements AttributeHandlerInterface {
+        ->addAttributeDefinition(new AttributeDefinition(ObserveArguments::class, $handler = new class ($cycle) implements AttributeHandlerInterface {
+            public bool $observed = false;
+
             public function __construct(private readonly bool $cycle) {}
 
             public function handle(object $attribute, Reflector $target, ObjectCreationContext $context): void
             {
                 formatLocalCopy($context->parameters, $this->cycle);
+                $this->observed = true;
                 if ($this->cycle && is_array($payload = $context->parameters['payload'] ?? null) && observedLabel($payload, true) !== 'original') {
                     throw new LogicException('A second read must return the original snapshot.');
                 }
             }
         }, phase: AttributePhase::BeforeInstantiation))
-        ->addParameterResolver(new class ($cycle) implements ParameterResolverInterface {
+        ->addParameterResolver($resolver = new class ($cycle) implements ParameterResolverInterface {
+            public bool $observed = false;
+
             public function __construct(private readonly bool $cycle) {}
 
             public function supports(ParameterTarget $target): bool
@@ -204,6 +209,7 @@ test('editing an argument snapshot cannot change nested input for a later resolv
             public function resolveParameter(ParameterTarget $target, ParameterResolutionContext $context): array
             {
                 formatLocalCopy($context->provided, $this->cycle);
+                $this->observed = true;
                 return [$target->position, 'resolved'];
             }
         }, 10_000)
@@ -225,7 +231,8 @@ test('editing an argument snapshot cannot change nested input for a later resolv
     }
     expect(observedLabel($result->payload, $cycle))->toBe('original')
         ->and($label)->toBe('original')
-        ->and($result->payload['identity'])->toBe($identity);
+        ->and($result->payload['identity'])->toBe($identity)
+        ->and($constructor ? $handler->observed : $resolver->observed)->toBeTrue();
 })->with(['make' => true, 'call' => false])
     ->with(['nested slot' => false, 'recursive array' => true]);
 
