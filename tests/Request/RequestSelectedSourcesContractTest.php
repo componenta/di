@@ -22,25 +22,34 @@ use Psr\Http\Message\ServerRequestInterface;
 
 abstract class RequestFixtures extends TestCase
 {
-    public static function queryWithUnavailableSharedSources(): ServerRequestInterface
+    /** @param list<string> $reads */
+    public static function queryWithUnavailableSharedSources(array &$reads): ServerRequestInterface
     {
         $request = self::createStub(ServerRequestInterface::class);
         $request->method('getQueryParams')->willReturn(['value' => 'query']);
-        $request->method('getAttributes')->willThrowException(new LogicException('Attributes were not selected.'));
-        $request->method('getUploadedFiles')->willThrowException(new LogicException('Files were not selected.'));
+        $request->method('getAttributes')->willReturnCallback(static function () use (&$reads): never {
+            $reads[] = 'attributes';
+            throw new LogicException('Attributes were not selected.');
+        });
+        $request->method('getUploadedFiles')->willReturnCallback(static function () use (&$reads): never {
+            $reads[] = 'files';
+            throw new LogicException('Files were not selected.');
+        });
         return $request;
     }
 }
 
 test('query mapping consumes shared request sources only when their selectors enable them', function (): void {
-    $request = RequestFixtures::queryWithUnavailableSharedSources();
+    $reads = [];
+    $request = RequestFixtures::queryWithUnavailableSharedSources($reads);
     $container = (new ContainerBuilder())->build();
 
     expect(new MapQueryString()->extract($request))->toBe(['value' => 'query'])
         ->and($container->call(
             static fn(#[MapQueryString] array $data): array => $data,
             [ServerRequestInterface::class => $request],
-        ))->toBe(['value' => 'query']);
+        ))->toBe(['value' => 'query'])
+        ->and($reads)->toBe([]);
 
     expect(fn() => new MapRequest(sources: [RequestDataSource::Query], attributes: ['route'])->extract($request))
         ->toThrow(LogicException::class, 'Attributes were not selected.');
