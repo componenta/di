@@ -42,7 +42,7 @@ use Componenta\Validation\ValidatorInterface;
 use Nyholm\Psr7\ServerRequest;
 use Nyholm\Psr7\Stream;
 use Nyholm\Psr7\UploadedFile as RequestUpload;
-use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Stub;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\UploadedFileInterface;
 use Psr\Http\Message\UriInterface;
@@ -145,7 +145,7 @@ final class ValidationProvider implements ValidationProviderInterface
 
     private readonly ValidatorInterface $validator;
 
-    public function __construct(ValidatorInterface&MockObject $validator)
+    public function __construct(ValidatorInterface&Stub $validator)
     {
         $this->validator = $validator;
         $validator->method('validate')->willReturnCallback($this->recordValidation(...));
@@ -275,8 +275,8 @@ test('warmed mapping plans read current provider bindings and validate raw data 
     foreach ([null, new CacheControlRule()] as $rule) {
         $first = new StampProvider('first:');
         $second = new StampProvider('second:');
-        $validation = new ValidationProvider($this->createMock(ValidatorInterface::class));
-        $replacement = new ValidationProvider($this->createMock(ValidatorInterface::class));
+        $validation = new ValidationProvider($this->createStub(ValidatorInterface::class));
+        $replacement = new ValidationProvider($this->createStub(ValidatorInterface::class));
         $container = builder($rule)
             ->addServices(['caster.first' => $first, 'caster.second' => $second, ValidationProviderInterface::class => $validation])
             ->addAlias(CasterProviderInterface::class, 'caster.first')
