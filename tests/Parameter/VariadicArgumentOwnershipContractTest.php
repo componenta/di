@@ -20,9 +20,14 @@ use ReflectionParameter;
 #[Attribute(Attribute::TARGET_PARAMETER)]
 final class UncachedMarker {}
 
-final class NoOpRule implements AttributeCompositionRuleInterface
+final class RecordingRule implements AttributeCompositionRuleInterface
 {
-    public function validate(AttributeUsage $attribute, AttributeSet $set): void {}
+    public bool $validated = false;
+
+    public function validate(AttributeUsage $attribute, AttributeSet $set): void
+    {
+        $this->validated = true;
+    }
 }
 
 final class CallableOwner
@@ -41,7 +46,7 @@ final class Receiver
      * @param callable():string ...$values
      * @return array<array-key,string>
      */
-    public function consume(callable ...$values): array
+    public function consume(#[UncachedMarker] callable ...$values): array
     {
         ++$this->calls;
         return array_map(static fn(callable $value): string => $value(), $values);
@@ -74,9 +79,8 @@ test('variadic validation owns all argument slots before an autoloader can chang
     if (str_starts_with($route, 'extension')) {
         $builder->addParameterResolver($extension, 2000);
     }
-    if ($uncached) {
-        $builder->addAttributeDefinition(new AttributeDefinition(UncachedMarker::class, rules: [new NoOpRule()]));
-    }
+    $rule = new RecordingRule();
+    $builder->addAttributeDefinition(new AttributeDefinition(UncachedMarker::class, rules: $uncached ? [$rule] : []));
     [$container, $runtime] = $builder->assemble();
     $receiver = new Receiver();
     $parameters = $runtime->parameters;
@@ -85,6 +89,7 @@ test('variadic validation owns all argument slots before an autoloader can chang
     $single = str_ends_with($route, 'single');
 
     foreach ([1, 2] as $attempt) {
+        $rule->validated = false;
         $nativeResult = null;
         foreach (['native', 'resolved'] as $operation) {
             $requested = __NAMESPACE__ . '\\PendingOwner_' . bin2hex(random_bytes(5));
@@ -134,6 +139,7 @@ test('variadic validation owns all argument slots before an autoloader can chang
                 spl_autoload_unregister($loader);
             }
         }
+        expect($rule->validated)->toBe($uncached);
     }
 })->with(['earlier argument' => 0, 'current argument' => 1, 'later argument' => 2])
     ->with(['provided call', 'provided single', 'extension call', 'extension single'])
