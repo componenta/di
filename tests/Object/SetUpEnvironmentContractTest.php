@@ -16,9 +16,9 @@ use PHPUnit\Framework\Assert;
 
 #[SetUp('configure', [
     'port' => new Env('PORT'),
-    'runtimePort' => new EnvironmentEntry('PORT'),
+    'runtimePort' => new EnvironmentEntry('RUNTIME_PORT'),
     'debug' => new Env('DEBUG'),
-    'runtimeDebug' => new EnvironmentEntry('DEBUG'),
+    'runtimeDebug' => new EnvironmentEntry('RUNTIME_DEBUG'),
 ])]
 final class SetUpEnvironmentTarget
 {
@@ -45,10 +45,16 @@ test('SetUp resolves typed environment descriptors through the public runtime fa
     string $debug,
     int $expectedPort,
     bool $expectedDebug,
+    string $runtimePort,
+    string $runtimeDebug,
+    int $expectedRuntimePort,
+    bool $expectedRuntimeDebug,
 ): void {
     $environment = new Environment([
         'PORT' => $port,
         'DEBUG' => $debug,
+        'RUNTIME_PORT' => $runtimePort,
+        'RUNTIME_DEBUG' => $runtimeDebug,
     ]);
     $config = new Config([], $environment);
     $container = (new ContainerFactory())->create(
@@ -64,12 +70,12 @@ test('SetUp resolves typed environment descriptors through the public runtime fa
     Assert::assertInstanceOf(SetUpEnvironmentTarget::class, $entry);
 
     expect($entry->port)->toBe($expectedPort)
-        ->and($entry->runtimePort)->toBe($expectedPort)
+        ->and($entry->runtimePort)->toBe($expectedRuntimePort)
         ->and($entry->debug)->toBe($expectedDebug)
-        ->and($entry->runtimeDebug)->toBe($expectedDebug)
+        ->and($entry->runtimeDebug)->toBe($expectedRuntimeDebug)
         ->and($container->get(Config::class))->toBe($config)
         ->and($container->get(Environment::class))->toBe($environment);
 })->with([
-    'enabled' => ['9001', 'yes', 9001, true],
-    'disabled' => ['9090', 'no', 9090, false],
+    'enabled' => ['9001', 'yes', 9001, true, '9090', 'no', 9090, false],
+    'disabled' => ['9090', 'no', 9090, false, '9001', 'yes', 9001, true],
 ]);
