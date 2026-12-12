@@ -11,8 +11,10 @@ use Componenta\DI\Attribute\Lazy;
 use Componenta\DI\Attribute\SetUp;
 use Componenta\DI\Exception\ResolutionException;
 use Componenta\DI\Tests\Support\ContainerBuilder;
+use Componenta\DI\Tests\Support\SubprocessAutoload;
 
-require $argv[1];
+require_once dirname(__DIR__, 2) . '/Support/SubprocessAutoload.php';
+SubprocessAutoload::load($argv[1]);
 require_once dirname(__DIR__, 2) . '/Support/functions.php';
 $canonicalPath = static function (string|false $path): string|false {
     $canonical = $path === false ? false : realpath($path);
