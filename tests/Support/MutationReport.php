@@ -125,7 +125,9 @@ final readonly class MutationReport implements FinishMutationSuiteSubscriber
         ];
         $workerDirectory = $this->workers?->reportDirectory();
         if ($workerDirectory !== null) {
-            $report['worker_diagnostics_directory'] = Path::makeRelative($workerDirectory, $root);
+            // Both paths use the caller's spelling. Resolving only the root
+            // expands Windows short names or symlinks before comparison.
+            $report['worker_diagnostics_directory'] = Path::makeRelative($workerDirectory, $this->directory);
         }
         if ($workerFailures !== []) {
             $report['worker_failures'] = $workerFailures;
