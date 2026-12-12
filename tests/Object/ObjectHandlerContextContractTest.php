@@ -211,9 +211,12 @@ test('a retained context cannot redispatch lifecycle handlers for a completed ph
 });
 
 test('editing a copy of handler parameters with reference-valued slots cannot change the constructor arguments', function (): void {
-    $handler = new CreationContextObserver(static function (ObjectCreationContext $context): void {
+    $values = [];
+    $handler = new CreationContextObserver(static function (ObjectCreationContext $context) use (&$values): void {
         $copy = $context->parameters;
+        $values[] = $copy['value'];
         $copy['value'] = 11;
+        $values[] = $copy['value'];
     });
     $container = new ContainerBuilder()
         ->addAttributeDefinition(new AttributeDefinition(CreationContextExtension::class, $handler, phase: AttributePhase::BeforeInstantiation))
@@ -221,6 +224,7 @@ test('editing a copy of handler parameters with reference-valued slots cannot ch
     $value = 7;
 
     expect($container->make(CreationContextProduct::class, ['value' => &$value]))->toEqual(new CreationContextProduct(7))
+        ->and($values)->toBe([7, 11])
         ->and($value)->toBe(7);
 });
 
