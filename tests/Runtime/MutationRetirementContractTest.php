@@ -86,6 +86,13 @@ test('a retained test factory does not call its retirement callback after the op
     $observe = $retirement->callback(static function () use (&$calls): void {
         ++$calls;
     });
+    $retirement->during(static function () use ($observe): void {
+        $active = new RetiringFactory(new \stdClass(), $observe);
+        unset($active);
+    });
+    expect($calls)->toBe(1);
+
+    $calls = 0;
     $retained = new RetiringFactory(new \stdClass(), $observe);
     $failure = new LogicException('The operation failed before releasing the factory.');
 
