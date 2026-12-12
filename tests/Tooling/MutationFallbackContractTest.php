@@ -117,8 +117,24 @@ test('parallel fallback drains every worker before waiting for another worker to
             $fallback->notify(new Uncovered($test));
         }
 
-        expect($waitingTest->result())->toBe(MutationTestResult::Untested)
-            ->and($writingTest->result())->toBe($expected)
+        // Capture both outcomes before cleanup, even when the first assertion fails.
+        $summary = static function (string $worker, MutationTest $test) use ($reports): string {
+            $log = $reports . '/' . $worker . '.log';
+            $header = is_file($log) ? file_get_contents($log, length: 32) : false;
+            $report = $header === false
+                ? 'no report'
+                : sprintf('%s, %d bytes', explode(PHP_EOL, $header, 2)[0], filesize($log));
+            return sprintf('%s=%s (%s)', $worker, $test->result()->value, $report);
+        };
+        $diagnostic = sprintf(
+            '%s, %s, ready=%s',
+            $summary('waiting', $waitingTest),
+            $summary('writing', $writingTest),
+            is_file($directory . '/ready') ? 'yes' : 'no',
+        );
+
+        expect($waitingTest->result())->toBe(MutationTestResult::Untested, $diagnostic)
+            ->and($writingTest->result())->toBe($expected, $diagnostic)
             ->and(file_get_contents($waiting . '.runs'))->toBe('.')
             ->and(file_get_contents($writing . '.runs'))->toBe('.')
             ->and(file_get_contents($reports . '/waiting.log'))->toBe('exit=0' . PHP_EOL)
