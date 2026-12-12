@@ -42,10 +42,13 @@ final class ConstructorPolicyExtension {}
 
 final class ConstructorPolicyPreparation implements AttributeHandlerInterface
 {
+    /** @var list<class-string> */
+    public static array $order = [];
     public int $calls = 0;
 
     public function handle(object $attribute, Reflector $target, ObjectCreationContext $context): void
     {
+        self::$order[] = $attribute::class;
         ++$this->calls;
     }
 }
@@ -85,6 +88,7 @@ test('a constructor policy loaded by a member attribute applies before object in
     }
     LateConstructorPolicyState::$constructions = 0;
     LoadConstructorPolicy::$instances = [];
+    ConstructorPolicyPreparation::$order = [];
     $handler = new ConstructorPolicyPreparation();
     $previous = new ConstructorPolicyPreparation();
     $builder = (new ContainerBuilder())
@@ -111,6 +115,7 @@ test('a constructor policy loaded by a member attribute applies before object in
         expect($container->has(__NAMESPACE__ . '\\' . $parent))->toBeTrue()
             ->and(LoadConstructorPolicy::$instances)->toBe([]);
     }
+    $expectedOrder = $preceding ? [PriorConstructorPolicy::class, LoadConstructorPolicy::class] : [LoadConstructorPolicy::class];
     $first = null;
     for ($iteration = 1; $iteration <= 2; ++$iteration) {
         $object = $iteration === 1 && $bootstrap ? $created : $container->make($class);
@@ -122,6 +127,7 @@ test('a constructor policy loaded by a member attribute applies before object in
         expect($object->state)->toBe('default')
             ->and(LateConstructorPolicyState::$constructions)->toBe(0)
             ->and($handler->calls)->toBe($iteration)
+            ->and(ConstructorPolicyPreparation::$order)->toBe($iteration === 1 ? $expectedOrder : [...$expectedOrder, ...$expectedOrder])
             ->and($previous->calls)->toBe($preceding ? $iteration : 0)
             ->and(LoadConstructorPolicy::$instances)->toHaveCount($iteration)
             ->and(array_filter(LoadConstructorPolicy::$instances, static fn(WeakReference $instance): bool => $instance->get() !== null))
