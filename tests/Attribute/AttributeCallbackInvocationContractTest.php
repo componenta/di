@@ -348,6 +348,7 @@ test('reserved-only callback calls retain boundary order, native arguments and n
             ->and($probe->classified)->not->toContain(0);
     }
 
+    $events = [];
     $failure = new \DomainException('Boundary failed.');
     try {
         $callbacks->invoke($callback, $value, beforeInvocation: static function () use ($failure): never {
@@ -356,7 +357,8 @@ test('reserved-only callback calls retain boundary order, native arguments and n
         \PHPUnit\Framework\Assert::fail('A rejected boundary must not dispatch the callback.');
     } catch (\DomainException $actual) {
         expect($actual)->toBe($failure)
-            ->and($observed->calls)->toBe(4);
+            ->and($observed->calls)->toBe(4)
+            ->and($events)->toBe([]);
     }
 
     $events = [];
