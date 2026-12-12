@@ -8,16 +8,20 @@ use Attribute;
 use Componenta\Config\Config;
 use Componenta\Config\DependencyDefinitions;
 use Componenta\Config\Environment;
+use Componenta\DI\Attribute\Composition\AttributeDefinitionRegistry;
+use Componenta\DI\Attribute\Composition\AttributePlanBuilder;
 use Componenta\DI\ConfigKey;
 use Componenta\DI\Container;
 use Componenta\DI\ContainerFactory;
 use Componenta\DI\Exception\InvalidConfigurationException;
 use Componenta\DI\Internal\Resolver\Parameter\ParameterTargets;
 use Componenta\DI\Resolver\Parameter\AttributeMatchingParameterResolver;
+use Componenta\DI\Resolver\Parameter\DefaultValueResolver;
 use Componenta\DI\Resolver\Parameter\ParameterResolutionContext;
 use Componenta\DI\Resolver\Parameter\ParameterResolverInterface;
 use Componenta\DI\Resolver\Parameter\ParametersResolver;
 use Componenta\DI\Resolver\Target\ParameterTarget;
+use Componenta\DI\Resolver\Target\ParameterTargetFactory;
 use DomainException;
 use Fiber;
 use LogicException;
@@ -366,29 +370,55 @@ test('a bootstrap Fiber verifies aliases revealed during its post-publication cl
     }
 })->with(['matching alias' => true, 'unrelated alias' => false]);
 
-test('nested classification in one execution keeps the original attribute lookup', function (string $lookup): void {
-    $query = nextAlias();
-    $type = $query . 'Trigger';
-    $outer = \Componenta\DI\Tests\Support\assembledContainer([
-        ConfigKey::PARAMETER_RESOLVERS => [1000 => new LabelResolver($query, $lookup), 900 => new OptionalTypeResolver($type)],
-    ])[1]->parameters;
-    Assert::assertInstanceOf(ParametersResolver::class, $outer);
-    $inner = \Componenta\DI\Tests\Support\assembledContainer([
-        ConfigKey::PARAMETER_RESOLVERS => [1000 => new LabelResolver(nextAlias(), $lookup)],
-    ])[1]->parameters;
-    Assert::assertInstanceOf(ParametersResolver::class, $inner);
-    $target = $outer->target(new ReflectionParameter(__NAMESPACE__ . '\\render', 0));
-    $loader = static function (string $class) use ($query, $type, $inner, $target): void {
-        if ($class === $type && !class_exists($query, false)) {
-            $inner->resolveTargets([$target]);
-            class_alias(Label::class, $query);
+function labelPipeline(
+    ?ParameterTargetFactory $targets,
+    LabelResolver $label,
+    ?OptionalTypeResolver $trigger = null,
+): ParametersResolver {
+    if ($targets === null) {
+        $resolvers = [1000 => $label];
+        if ($trigger !== null) {
+            $resolvers[900] = $trigger;
         }
-    };
-    spl_autoload_register($loader);
-    try {
-        expect($outer->resolveTargets([$target]))->toBe(['attribute']);
-    } finally {
-        spl_autoload_unregister($loader);
+        $assembled = \Componenta\DI\Tests\Support\assembledContainer([
+            ConfigKey::PARAMETER_RESOLVERS => $resolvers,
+        ])[1]->parameters;
+        Assert::assertInstanceOf(ParametersResolver::class, $assembled);
+        return $assembled;
+    }
+
+    $pipeline = new ParametersResolver(new AttributePlanBuilder(new AttributeDefinitionRegistry()), $targets);
+    $pipeline->add($label, 1000);
+    if ($trigger !== null) {
+        $pipeline->add($trigger, 900);
+    }
+    $pipeline->add(new DefaultValueResolver());
+    $pipeline->seal();
+
+    return $pipeline;
+}
+
+test('nested classification in one execution keeps the original attribute lookup', function (string $lookup): void {
+    foreach ([null, new ParameterTargetFactory()] as $targets) {
+        $query = nextAlias();
+        $type = $query . 'Trigger';
+        $outer = labelPipeline($targets, new LabelResolver($query, $lookup), new OptionalTypeResolver($type));
+        $inner = labelPipeline($targets, new LabelResolver(nextAlias(), $lookup));
+        $nested = [];
+        $target = $outer->target(new ReflectionParameter(__NAMESPACE__ . '\\render', 0));
+        $loader = static function (string $class) use ($query, $type, $inner, $target, &$nested): void {
+            if ($class === $type && !class_exists($query, false)) {
+                $nested[] = $inner->resolveTargets([$target]);
+                class_alias(Label::class, $query);
+            }
+        };
+        spl_autoload_register($loader);
+        try {
+            expect($outer->resolveTargets([$target]))->toBe(['attribute'])
+                ->and($nested)->toBe([['default']]);
+        } finally {
+            spl_autoload_unregister($loader);
+        }
     }
 })->with(['presence lookup' => 'presence', 'native reflection' => 'native']);
 
@@ -467,25 +497,23 @@ test('a second target factory observes its own view of an existing target', func
 });
 
 test('observations of the same parameter remain independent across suspended Fibers', function (string $lookup): void {
-    $query = nextAlias();
-    $build = static fn(LabelResolver $resolver): ParametersResolver => \Componenta\DI\Tests\Support\assembledContainer([
-        ConfigKey::PARAMETER_RESOLVERS => [1000 => $resolver],
-    ])[1]->parameters;
-    $first = $build(new LabelResolver($query, $lookup, pauseOnMiss: true));
-    $second = $build(new LabelResolver(nextAlias(), $lookup, pauseOnMiss: true));
-    $target = $first->target(new ReflectionParameter(__NAMESPACE__ . '\\render', 0));
-    $chosen = static fn(ParametersResolver $parameters): bool => $parameters->resolveTargets([$target]) === ['attribute'];
-    $one = new Fiber(static fn(): bool => $chosen($first));
-    $two = new Fiber(static fn(): bool => $chosen($second));
-    expect($one->start())->toBe('classification paused')
-        ->and($two->start())->toBe('classification paused');
+    foreach ([null, new ParameterTargetFactory()] as $targets) {
+        $query = nextAlias();
+        $first = labelPipeline($targets, new LabelResolver($query, $lookup, pauseOnMiss: true));
+        $second = labelPipeline($targets, new LabelResolver(nextAlias(), $lookup, pauseOnMiss: true));
+        $target = $first->target(new ReflectionParameter(__NAMESPACE__ . '\\render', 0));
+        $one = new Fiber(static fn(): array => $first->resolveTargets([$target]));
+        $two = new Fiber(static fn(): array => $second->resolveTargets([$target]));
+        expect($one->start())->toBe('classification paused')
+            ->and($two->start())->toBe('classification paused');
 
-    class_alias(Label::class, $query);
-    $one->resume();
-    expect($one->getReturn())->toBeTrue();
+        class_alias(Label::class, $query);
+        $one->resume();
+        expect($one->getReturn())->toBe(['attribute']);
 
-    $observation = WeakReference::create($two);
-    unset($two);
-    expect($observation->get())->toBeNull()
-        ->and($chosen($second))->toBeFalse();
+        $observation = WeakReference::create($two);
+        unset($two);
+        expect($observation->get())->toBeNull()
+            ->and($second->resolveTargets([$target]))->toBe(['default']);
+    }
 })->with(['presence lookup' => 'presence', 'native reflection' => 'native']);
