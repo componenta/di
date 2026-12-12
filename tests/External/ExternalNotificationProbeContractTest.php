@@ -233,9 +233,16 @@ test('a provider retrieval uses the mutation state of its observed nested read f
     $di->addContainer($provider);
     $shared = $di->get('previously.shared');
     expect($shared)->toEqual(new Product('before'));
-    $deferred = $consumer === 'consumer' ? null : $di->get($consumer);
-    if ($deferred !== null && !$deferred instanceof LazyProduct && !$deferred instanceof ProxyProduct) {
-        throw new LogicException('Expected a deferred product.');
+    $expectedType = match ($consumer) {
+        'consumer' => Product::class,
+        LazyProduct::class => LazyProduct::class,
+        ProxyProduct::class => ProxyProduct::class,
+        default => throw new LogicException('Expected a known consumer.'),
+    };
+    $deferred = null;
+    if ($expectedType !== Product::class) {
+        $deferred = $di->get($consumer);
+        Assert::assertInstanceOf($expectedType, $deferred);
     }
     $provider->pause = true;
     $fiber = new Fiber(static fn(): mixed => $deferred === null ? $di->get('consumer') : $deferred->value);
@@ -269,9 +276,7 @@ test('a provider retrieval uses the mutation state of its observed nested read f
     $current = $di->get($consumer);
     expect($di->get('source'))->toBe($affected ? 'after' : 'before')
         ->and($di->get('previously.shared'))->toBe($shared);
-    if (!$current instanceof Product && !$current instanceof LazyProduct && !$current instanceof ProxyProduct) {
-        throw new LogicException('Expected the selected product.');
-    }
+    Assert::assertInstanceOf($expectedType, $current);
     expect($current->value)->toBe($affected ? 'after' : 'before')
         ->and($di->get($consumer))->toBe($current);
     if ($deferred !== null) {
