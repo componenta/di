@@ -26,6 +26,7 @@ final class RequestBench
     private ?DtoValidator $validator = null;
     private int $validationCount = 0;
     private array $requests;
+    private array $alternatingResults;
     private int $requestIndex = 0;
 
     public function provideRequests(): iterable
@@ -84,6 +85,17 @@ final class RequestBench
 
     public function verify(array $params): void
     {
+        $this->verifyResult($params);
+        if ($this->validator !== null) {
+            Fixtures::check(
+                $this->validator->calls > $this->validationCount && $this->validator->lastInput === $this->data['value'],
+                'Validation did not receive the current raw request data.',
+            );
+        }
+    }
+
+    private function verifyResult(array $params): void
+    {
         $value = $this->data['value'];
         $valid = match ($params['method']) {
             'plain' => $this->result === $this->data,
@@ -101,12 +113,6 @@ final class RequestBench
             ],
         };
         Fixtures::check($valid, 'Incorrect request mapping or extraction result.');
-        if ($this->validator !== null) {
-            Fixtures::check(
-                $this->validator->calls > $this->validationCount && $this->validator->lastInput === $value,
-                'Validation did not receive the current raw request data.',
-            );
-        }
     }
 
     public function provideAlternatingRequests(): iterable
@@ -132,15 +138,26 @@ final class RequestBench
         $this->result = $this->container->call($this->target, $second);
         $this->verify($params);
         $this->requests = [$first, $second];
+        $this->result = null;
+        $this->alternatingResults = [];
         $this->requestIndex = 0;
         $this->validationCount = $this->validator?->calls ?? 0;
     }
 
     public function verifyAlternating(array $params): void
     {
-        $this->request = $this->requests[1 - $this->requestIndex][ServerRequestInterface::class];
-        $this->data = $this->request->getParsedBody();
-        $this->verify($params);
+        Fixtures::check(count($this->alternatingResults) === 2, 'Expected both alternating requests to run.');
+        foreach ([$this->requestIndex, 1 - $this->requestIndex] as $index) {
+            $this->request = $this->requests[$index][ServerRequestInterface::class];
+            $this->data = $this->request->getParsedBody();
+            $this->result = $this->alternatingResults[$index];
+            if ($index === $this->requestIndex) {
+                $this->verifyResult($params);
+            } else {
+                // Only the most recent request owns the validator's last input.
+                $this->verify($params);
+            }
+        }
     }
 
     #[Bench\ParamProviders('provideAlternatingRequests')]
@@ -150,7 +167,7 @@ final class RequestBench
     #[Bench\Warmup(20)]
     public function benchAlternatingRequests(array $params): void
     {
-        $this->result = $this->container->call($this->target, $this->requests[$this->requestIndex]);
+        $this->alternatingResults[$this->requestIndex] = $this->container->call($this->target, $this->requests[$this->requestIndex]);
         $this->requestIndex = 1 - $this->requestIndex;
     }
 
