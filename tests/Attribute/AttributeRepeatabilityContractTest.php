@@ -79,7 +79,11 @@ it('allows repeatable metadata without evaluating runtime attribute constructors
 
     $plan = $runtime->plans->build(new ReflectionClass(ValidRepeatedMetadata::class));
 
-    expect($plan->attributes(RepeatableMetadataMarker::class))->toHaveCount(2)
+    $matches = $plan->attributes(RepeatableMetadataMarker::class);
+    expect($matches)->toHaveCount(2)
+        ->and($matches[0]->attributeClass)->toBe(RepeatableMetadataMarker::class)
+        ->and($matches[1]->attributeClass)->toBe(RepeatableMetadataMarker::class)
+        ->and([$matches[0]->declarationOrder, $matches[1]->declarationOrder])->toBe([0, 1])
         ->and($container->make(ValidRepeatedMetadata::class))->toBeInstanceOf(ValidRepeatedMetadata::class)
         ->and(RepeatableMetadataMarker::$constructions)->toBe(0);
 });
