@@ -388,11 +388,19 @@ test('object initialization uses attributes loaded by dependencies without repla
             },
         ],
     ]);
-    expect($container->has($class))->toBeTrue()->and($events->constructions)->toBe(0);
+    expect($container->has($class))->toBeTrue()
+        ->and($events->constructions)->toBe(0)
+        ->and($dependencyCreations)->toBe(0)
+        ->and(class_exists(__NAMESPACE__ . '\\' . $attribute, false))->toBeFalse();
 
     $params = ['step' => 'late'];
     $first = $container->make($class, $params);
+    expect($first)->toBeInstanceOf($class)
+        ->and($events->constructions)->toBe(1)
+        ->and($dependencyCreations)->toBe(1)
+        ->and(class_exists(__NAMESPACE__ . '\\' . $attribute, false))->toBeTrue();
     $second = $container->make($class, $params);
+    expect($second)->toBeInstanceOf($class)->and($second === $first)->toBeFalse();
     if (!$first instanceof LateObjectState || !$second instanceof LateObjectState) {
         throw new \LogicException('Expected the late object attribute fixtures.');
     }
