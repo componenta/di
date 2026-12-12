@@ -140,7 +140,14 @@ test('prepared constructors and callables recognize a later parameter attribute'
 });
 
 
+final class MappedDtoLog
+{
+    /** @var list<string> */
+    public static array $events = [];
+}
+
 test('late source attributes cannot be bypassed through a warmed request mapper and an explicit DTO factory', function (): void {
+    MappedDtoLog::$events = [];
     $suffix = bin2hex(random_bytes(5));
     $attribute = 'LateDtoHeader_' . $suffix;
     $target = 'LateDtoTarget_' . $suffix;
@@ -151,10 +158,12 @@ test('late source attributes cannot be bypassed through a warmed request mapper 
         namespace %s;
         final class %s extends LateParameterState {
             public function __construct(#[%s("X-Late")] string $value) {
+                MappedDtoLog::$events[] = 'constructor';
                 $this->value = $value;
             }
         }
         function %s(#[\Componenta\DI\Attribute\MapRequestPayload] %s $dto): string {
+            MappedDtoLog::$events[] = 'body';
             return $dto->value;
         }
         PHP,
@@ -169,6 +178,7 @@ test('late source attributes cannot be bypassed through a warmed request mapper 
         new DependencyDefinitions([
             \Componenta\DI\ConfigKey::FACTORIES => [
                 $class => static function (\Componenta\Config\ContainerValue $context, array $params) use ($class): LateParameterState {
+                    MappedDtoLog::$events[] = 'factory';
                     $value = $params['value'] ?? null;
                     if (!is_string($value)) {
                         throw new \LogicException('Expected a DTO value.');
@@ -191,7 +201,8 @@ test('late source attributes cannot be bypassed through a warmed request mapper 
             ->withParsedBody(['value' => 'supplied']),
     ];
 
-    expect($container->call($callable, $params))->toBe('supplied');
+    expect($container->call($callable, $params))->toBe('supplied')
+        ->and(MappedDtoLog::$events)->toBe(['factory', 'constructor', 'body']);
 
     $loader = static function (string $requested) use ($attribute): void {
         if ($requested === __NAMESPACE__ . '\\' . $attribute) {
@@ -205,8 +216,17 @@ test('late source attributes cannot be bypassed through a warmed request mapper 
     spl_autoload_register($loader);
 
     try {
-        expect(fn() => $container->call($callable, $params))
-            ->toThrow(\Componenta\DI\Exception\RequestParameterSourceConflictException::class, 'value');
+        try {
+            $container->call($callable, $params);
+            \PHPUnit\Framework\Assert::fail('Expected the declared DTO source to reject mapped input.');
+        } catch (\Componenta\DI\Exception\RequestParameterSourceConflictException $failure) {
+            expect($failure->dtoClass)->toBe(__NAMESPACE__ . '\\' . $target)
+                ->and($failure->key)->toBe('value')
+                ->and($failure->source)->toBe(__NAMESPACE__ . '\\' . $attribute)
+                ->and($failure->parameter)->toBe('value')
+                ->and($failure->getMessage())->toContain('value');
+        }
+        expect(MappedDtoLog::$events)->toBe(['factory', 'constructor', 'body']);
     } finally {
         spl_autoload_unregister($loader);
     }
@@ -261,15 +281,24 @@ test('parameters recognize an attribute loaded by an earlier dependency in the s
         ),
     ];
 
+    expect($creations)->toBe(0)
+        ->and(class_exists(__NAMESPACE__ . '\\' . $attribute, false))->toBeFalse();
     $result = $constructor
         ? $container->make($class, $params)
         : $container->call([$class, 'read'], $params);
 
-    expect($result instanceof LateParameterState ? $result->value : $result)->toBe('loaded')
-        ->and($creations)->toBe(1);
+    if ($constructor) {
+        \PHPUnit\Framework\Assert::assertInstanceOf(LateParameterState::class, $result);
+        expect($result)->toBeInstanceOf($class)
+            ->and($result->value)->toBe('loaded');
+    } else {
+        expect($result)->toBe('loaded');
+    }
+    expect($creations)->toBe(1);
 })->with(['constructor' => true, 'callable' => false]);
 
 test('request mapping detects a source conflict loaded by an earlier DTO dependency', function (): void {
+    MappedDtoLog::$events = [];
     $suffix = bin2hex(random_bytes(5));
     $attribute = 'DuringMappingHeader_' . $suffix;
     $target = 'DuringMappingTarget_' . $suffix;
@@ -279,10 +308,12 @@ test('request mapping detects a source conflict loaded by an earlier DTO depende
         namespace %s;
         final class %s extends LateParameterState {
             public function __construct(LateLoadingDependency $dependency, #[%s("X-Late")] string $value) {
+                MappedDtoLog::$events[] = 'constructor';
                 $this->value = $value;
             }
         }
         function %s(#[\Componenta\DI\Attribute\MapRequestPayload] %s $dto): string {
+            MappedDtoLog::$events[] = 'body';
             return $dto->value;
         }
         PHP,
@@ -314,9 +345,19 @@ test('request mapping detects a source conflict loaded by an earlier DTO depende
         )->withParsedBody(['value' => 'payload-value']),
     ];
 
-    expect(fn() => $container->call(__NAMESPACE__ . '\\' . $function, $params))
-        ->toThrow(\Componenta\DI\Exception\RequestParameterSourceConflictException::class, 'value');
-    expect($creations)->toBe(1);
+    expect($creations)->toBe(0);
+    try {
+        $container->call(__NAMESPACE__ . '\\' . $function, $params);
+        \PHPUnit\Framework\Assert::fail('Expected the declared DTO source to reject mapped input.');
+    } catch (\Componenta\DI\Exception\RequestParameterSourceConflictException $failure) {
+        expect($failure->dtoClass)->toBe(__NAMESPACE__ . '\\' . $target)
+            ->and($failure->key)->toBe('value')
+            ->and($failure->source)->toBe(__NAMESPACE__ . '\\' . $attribute)
+            ->and($failure->parameter)->toBe('value')
+            ->and($failure->getMessage())->toContain('value');
+    }
+    expect($creations)->toBe(1)
+        ->and(MappedDtoLog::$events)->toBe([]);
 });
 
 final class LateObjectEvents
@@ -388,11 +429,19 @@ test('object initialization uses attributes loaded by dependencies without repla
             },
         ],
     ]);
-    expect($container->has($class))->toBeTrue()->and($events->constructions)->toBe(0);
+    expect($container->has($class))->toBeTrue()
+        ->and($events->constructions)->toBe(0)
+        ->and($dependencyCreations)->toBe(0)
+        ->and(class_exists(__NAMESPACE__ . '\\' . $attribute, false))->toBeFalse();
 
     $params = ['step' => 'late'];
     $first = $container->make($class, $params);
+    expect($first)->toBeInstanceOf($class)
+        ->and($events->constructions)->toBe(1)
+        ->and($dependencyCreations)->toBe(1)
+        ->and(class_exists(__NAMESPACE__ . '\\' . $attribute, false))->toBeTrue();
     $second = $container->make($class, $params);
+    expect($second)->toBeInstanceOf($class)->and($second === $first)->toBeFalse();
     if (!$first instanceof LateObjectState || !$second instanceof LateObjectState) {
         throw new \LogicException('Expected the late object attribute fixtures.');
     }

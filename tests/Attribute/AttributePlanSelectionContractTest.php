@@ -69,15 +69,19 @@ test('capability selection applies declaration order to attributes unlocked by a
     Assert::assertInstanceOf(AttributePlanBuilder::class, $plans);
     $plan = $plans->build($target);
 
+    $matches = $plan->all(SelectionCapability::class);
     expect(array_map(
         static fn(AttributeUsage $usage): string => $usage->attributeClass,
-        $plan->all(SelectionCapability::class),
+        $matches,
     ))->toBe([
         FirstSelectionAttribute::class,
         MiddleSelectionAttribute::class,
         LastSelectionAttribute::class,
         FirstSelectionAttribute::class,
-    ])->and($plan->one(SecondSelectionCapability::class))->toBe($plan->usages[1]);
+    ])->and(array_map(
+        static fn(AttributeUsage $usage): int => $usage->declarationOrder,
+        $matches,
+    ))->toBe([0, 2, 1, 3])->and($plan->one(SecondSelectionCapability::class))->toBe($plan->usages[1]);
 });
 
 test('attribute family selection preserves interleaved declaration order', function (): void {
@@ -90,14 +94,18 @@ test('attribute family selection preserves interleaved declaration order', funct
     $target = (new ReflectionMethod(SelectionTarget::class, 'repeated'))->getParameters()[0];
     $plan = $runtime->plans->build($target);
 
+    $matches = $plan->attributes(SelectionAttribute::class);
     expect(array_map(
         static fn(AttributeUsage $usage): string => $usage->attributeClass,
-        $plan->attributes(SelectionAttribute::class),
+        $matches,
     ))->toBe([
         FirstSelectionAttribute::class,
         MiddleSelectionAttribute::class,
         FirstSelectionAttribute::class,
-    ]);
+    ])->and(array_map(
+        static fn(AttributeUsage $usage): int => $usage->declarationOrder,
+        $matches,
+    ))->toBe([0, 1, 2]);
 });
 
 test('repeated capability selectors preserve per-target precedence and fresh rule validation', function (): void {

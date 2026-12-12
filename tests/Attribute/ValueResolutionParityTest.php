@@ -333,10 +333,15 @@ test('EntryId resolves the exact configured entry for constructor parameters and
 test('EntryId preserves the container missing-entry failure contract', function (): void {
     $container = (new ContainerBuilder())->build();
 
-    expect(fn() => $container->make(EntryIdParameterParityDto::class))
-        ->toThrow(\Componenta\DI\Exception\NotFoundException::class, 'explicit.entry')
-        ->and(fn() => $container->make(EntryIdPropertyParityDto::class))
-        ->toThrow(\Componenta\DI\Exception\NotFoundException::class, 'explicit.entry');
+    foreach ([EntryIdParameterParityDto::class, EntryIdPropertyParityDto::class] as $class) {
+        try {
+            $container->make($class);
+            Assert::fail('Expected the missing EntryId to be rejected.');
+        } catch (\Componenta\DI\Exception\NotFoundException $failure) {
+            expect($failure->id)->toBe('explicit.entry')
+                ->and($failure->getMessage())->toContain('explicit.entry');
+        }
+    }
 });
 
 test('Config Env and Make resolve properties through the same public object pipeline', function (): void {

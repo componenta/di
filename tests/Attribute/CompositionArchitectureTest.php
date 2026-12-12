@@ -200,12 +200,23 @@ test('plan memoization invalidates when registry semantics change', function ():
 });
 
 test('inherited semantic definitions never resolve by registration order when equally specific', function (): void {
-    $registry = new AttributeDefinitionRegistry();
-    $registry->register(new AttributeDefinition(AttributeFamilyOne::class));
-    $registry->register(new AttributeDefinition(AttributeFamilyTwo::class));
+    $first = new AttributeDefinition(AttributeFamilyOne::class);
+    $second = new AttributeDefinition(AttributeFamilyTwo::class);
+    foreach ([[$first, $second], [$second, $first]] as [$left, $right]) {
+        $registry = new AttributeDefinitionRegistry();
+        $registry->register($left);
+        $registry->register($right);
 
-    expect(fn() => $registry->definition(AmbiguousFamilyAttribute::class))
-        ->toThrow(InvalidConfigurationException::class, 'multiple equally specific');
+        try {
+            $registry->definition(AmbiguousFamilyAttribute::class);
+            \PHPUnit\Framework\Assert::fail('Equally specific attribute families must remain ambiguous.');
+        } catch (InvalidConfigurationException $failure) {
+            expect($failure->getMessage())->toContain('multiple equally specific')
+                ->toContain(AmbiguousFamilyAttribute::class)
+                ->toContain(AttributeFamilyOne::class)
+                ->toContain(AttributeFamilyTwo::class);
+        }
+    }
 });
 
 test('composition rules inspect declared metadata without constructing runtime attributes', function (): void {

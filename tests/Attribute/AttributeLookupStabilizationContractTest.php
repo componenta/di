@@ -42,12 +42,15 @@ abstract class Owner
     public array $events = [];
 }
 
-final readonly class RecordHandler implements AttributeHandlerInterface
+final class RecordHandler implements AttributeHandlerInterface
 {
-    public function __construct(private string $label) {}
+    public int $calls = 0;
+
+    public function __construct(private readonly string $label) {}
 
     public function handle(object $attribute, Reflector $target, ObjectCreationContext $context): void
     {
+        ++$this->calls;
         if (!$context->entry instanceof Owner) {
             throw new LogicException('Expected the attribute lookup fixture.');
         }
@@ -164,9 +167,11 @@ test('a late declaration selects its definition registered during the current lo
 
 test('attribute lookup retains ambiguity when a later probe reveals two equally specific definitions', function (bool $warm): void {
     $target = fixture();
+    $first = new RecordHandler('first');
+    $second = new RecordHandler('second');
     $container = container([
-        new AttributeDefinition(GenericMarker::class, new RecordHandler('first')),
-        new AttributeDefinition(OtherGenericMarker::class, new RecordHandler('second')),
+        new AttributeDefinition(GenericMarker::class, $first),
+        new AttributeDefinition(OtherGenericMarker::class, $second),
     ]);
     $loader = new DelayedLoader($target['attribute']);
     spl_autoload_register($loader);
@@ -175,9 +180,18 @@ test('attribute lookup retains ambiguity when a later probe reveals two equally 
         if ($warm) {
             expect($container->has($target['class']))->toBeTrue();
         }
-        expect(fn(): object => $container->make($target['class']))
-            ->toThrow(InvalidConfigurationException::class, 'matches multiple equally specific semantic definitions')
-            ->and($loader->attempts)->toBe(2);
+        try {
+            $container->make($target['class']);
+            \PHPUnit\Framework\Assert::fail('Expected an ambiguous late attribute.');
+        } catch (InvalidConfigurationException $failure) {
+            expect($failure->getMessage())->toContain('matches multiple equally specific semantic definitions')
+                ->toContain($target['attribute'])
+                ->toContain(GenericMarker::class)
+                ->toContain(OtherGenericMarker::class)
+                ->and($first->calls)->toBe(0)
+                ->and($second->calls)->toBe(0)
+                ->and($loader->attempts)->toBe(2);
+        }
     } finally {
         spl_autoload_unregister($loader);
     }

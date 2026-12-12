@@ -37,7 +37,8 @@ test('object handler interfaces reject method targets unsupported by their attri
     $attempt->initialize(new HandlerTargetFixture());
     $context = $attempt->context;
     $target = new ReflectionMethod(HandlerTargetFixture::class, 'run');
-    $shortName = substr($handler::class, strrpos($handler::class, '\\') + 1);
+    // Match the documented built-in name independently of the selected handler.
+    $shortName = (new ReflectionClass($attribute))->getShortName() . 'Handler';
 
     expect(fn() => $handler->handle($attribute, $target, $context))
         ->toThrow(LogicException::class, $shortName . ' received an unsupported attribute target.');
@@ -56,7 +57,8 @@ test('class creation handlers reject an unrelated attribute even on a class targ
         throw new LogicException('Expected an object handler.');
     }
     $context = handlerTargetContext(HandlerTargetFixture::class);
-    $shortName = substr($handler::class, strrpos($handler::class, '\\') + 1);
+    // Match the documented built-in name independently of the selected handler.
+    $shortName = (new ReflectionClass($attribute))->getShortName() . 'Handler';
 
     expect(fn() => $handler->handle(new stdClass(), $context->class, $context))
         ->toThrow(LogicException::class, $shortName . ' received an unsupported attribute target.');

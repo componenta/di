@@ -318,11 +318,15 @@ test('transform receives the entire variadic collection once and validates resul
     expect($container->call($callback, ['values' => ['left' => 'a', 'right' => 'b']]))
         ->toBe(['right' => 'b', 'left' => 'a'])
         ->and(State::$inputs)->toBe([['left' => 'a', 'right' => 'b']]);
-    expect(fn() => $container->call($callback, ['values' => ['bad' => new Source()]]))
-        ->toThrow(ResolutionException::class);
+    $invalid = ['bad' => new Source()];
+    expect(fn() => $container->call($callback, ['values' => $invalid]))
+        ->toThrow(ResolutionException::class, 'variadic argument "bad" does not satisfy the declared element type')
+        ->and(State::$inputs)->toBe([['left' => 'a', 'right' => 'b'], $invalid]);
     // Reversing this valid collection would put a named argument before a positional one.
-    expect(fn() => $container->call($callback, ['values' => [0 => 'positional', 'named' => 'named']]))
-        ->toThrow(ResolutionException::class);
+    $mixed = [0 => 'positional', 'named' => 'named'];
+    expect(fn() => $container->call($callback, ['values' => $mixed]))
+        ->toThrow(ResolutionException::class, 'positional variadic arguments must precede named arguments')
+        ->and(State::$inputs)->toBe([['left' => 'a', 'right' => 'b'], $invalid, $mixed]);
 });
 
 test('transform suffix dependencies never inherit the outer parameter bag', function (): void {
@@ -349,11 +353,18 @@ test('transform suffix dependencies never inherit the outer parameter bag', func
 test('transform suffix does not inherit the ambient HTTP invocation request', function (): void {
     $container = builder()->build();
     $request = new ServerRequest('POST', '/transform');
-    expect(fn() => $container->call(
-        static fn(#[Transform(WITH_REQUEST)] string $value): string => $value,
-        ['value' => 'input', ServerRequestInterface::class => $request],
-    ))->toThrow(ResolutionException::class)
-        ->and(State::$inputs)->toBe([]);
+    try {
+        $container->call(
+            static fn(#[Transform(WITH_REQUEST)] string $value): string => $value,
+            ['value' => 'input', ServerRequestInterface::class => $request],
+        );
+        Assert::fail('Expected the transform suffix to have no invocation request.');
+    } catch (ResolutionException $failure) {
+        expect($failure->parameterName)->toBe('request')
+            ->and($failure->parameterPosition)->toBe(1)
+            ->and($failure->getMessage())->toContain('PSR-7 request is required for #[CurrentRequest]')
+            ->and(State::$inputs)->toBe([]);
+    }
 });
 
 test('warmed transform suffix plans observe dependency and provider replacement', function (): void {
@@ -475,7 +486,7 @@ test('a transformer cannot reveal an earlier provider and replay a completed cal
     };
     $container = builder()->addAttributeDefinition(cacheControlDefinition($customRule))->build();
     expect(fn() => $container->call($callback, ['value' => 'input']))
-        ->toThrow(AttributeCompositionException::class)
+        ->toThrow(AttributeCompositionException::class, 'changed after #[' . Transform::class . '] was already executed')
         ->and(State::$inputs)->toBe(['input']);
 })->with(['default discovery' => false, 'unrelated composition rule' => true]);
 

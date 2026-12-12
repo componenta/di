@@ -37,16 +37,24 @@ test('a misregistered built-in parameter handler rejects an unrelated attribute 
     if ($handler === null) {
         throw new LogicException('Expected a built-in handler.');
     }
-    $shortName = substr($handler::class, strrpos($handler::class, '\\') + 1);
+    // These built-ins use the documented <Attribute>Handler names in docs/api/attribute-handlers.md.
+    $shortName = (new \ReflectionClass($attribute))->getShortName() . 'Handler';
     $container = (new ContainerBuilder())
         ->addAttributeDefinition(new AttributeDefinition(ForeignHandlerAttribute::class, $handler))
         ->build();
 
+    $entered = false;
     try {
-        $container->call(static fn(#[ForeignHandlerAttribute] string $value): string => $value, ['value' => 'caller']);
+        $container->call(static function (#[ForeignHandlerAttribute] string $value) use (&$entered): string {
+            $entered = true;
+            return $value;
+        }, ['value' => 'caller']);
     } catch (ResolutionException $error) {
         expect($error->getPrevious())->toBeInstanceOf(LogicException::class)
-            ->and($error->getPrevious()?->getMessage())->toBe($shortName . ' received an unsupported parameter attribute.');
+            ->and($error->getPrevious()?->getMessage())->toBe($shortName . ' received an unsupported parameter attribute.')
+            ->and($error->parameterName)->toBe('value')
+            ->and($error->parameterPosition)->toBe(0)
+            ->and($entered)->toBeFalse();
         return;
     }
     throw new LogicException('An incompatible parameter handler registration must fail.');
@@ -61,7 +69,8 @@ test('a misregistered built-in object handler reports an unsupported attribute t
     if ($handler === null) {
         throw new LogicException('Expected a built-in handler.');
     }
-    $shortName = substr($handler::class, strrpos($handler::class, '\\') + 1);
+    // These built-ins use the documented <Attribute>Handler names in docs/api/attribute-handlers.md.
+    $shortName = (new \ReflectionClass($attribute))->getShortName() . 'Handler';
     $container = (new ContainerBuilder())
         ->addAttributeDefinition(new AttributeDefinition(ForeignHandlerAttribute::class, $handler))
         ->build();
