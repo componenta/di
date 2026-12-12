@@ -6,10 +6,13 @@ namespace Componenta\DI\Tests\External\ExternalProtectedOwnershipContract;
 
 use Closure;
 use Componenta\Config\Config;
+use Componenta\Config\Environment;
 use Componenta\DI\Container;
 use Componenta\DI\Tests\Support\ContainerBuilder;
 use LogicException;
 use Psr\Container\ContainerInterface;
+
+use function Componenta\DI\Tests\Support\fixtureInstance;
 
 final readonly class Product
 {
@@ -128,7 +131,9 @@ test('external callbacks can read an alias after retargeting it to protected cor
     ->with(['declined ownership' => false, 'claimed ownership' => true]);
 
 test('registration rechecks protection between existing ownership callbacks and before candidate inspection', function (bool $claims): void {
-    $container = (new ContainerBuilder())->addService('local.lookup', new Lookup('local'))->build();
+    $selected = new \stdClass();
+    $config = new Config(['selected' => $selected, 'ignored' => 'outside selection'], new Environment([]));
+    $container = (new ContainerBuilder($config))->addService('local.lookup', new Lookup('local'))->build();
     $container->alias('lookup', 'local.lookup');
     $state = new class () {
         public bool $armed = false;
@@ -166,15 +171,21 @@ test('registration rechecks protection between existing ownership callbacks and 
 
     $container->addContainer($candidate);
 
+    $protectedProduct = product($container);
+    $selection = fixtureInstance($protectedProduct->source, Config::class);
     expect($warmed)->toBeInstanceOf(Product::class)
         ->and($warmed)->not->toBe($previous)
-        ->and(product($container))->toBe($warmed)
+        ->and($protectedProduct)->toBe($warmed)
+        ->and($selection->data)->toBe(['selected' => $selected])
+        ->and($selection->environment)->toBe($config->environment)
         ->and($later->queries)->not->toContain('lookup')
         ->and($candidate->queries)->not->toContain('lookup');
 })->with(['declined ownership' => false, 'claimed ownership' => true]);
 
 test('registration preserves a protected alias warmed by its candidate ownership callback', function (): void {
-    $container = (new ContainerBuilder())->addService('local.lookup', new Lookup('local'))->build();
+    $selected = new \stdClass();
+    $config = new Config(['selected' => $selected, 'ignored' => 'outside selection'], new Environment([]));
+    $container = (new ContainerBuilder($config))->addService('local.lookup', new Lookup('local'))->build();
     $container->alias('lookup', 'local.lookup');
     $state = new class () {
         public bool $protected = false;
@@ -201,12 +212,18 @@ test('registration preserves a protected alias warmed by its candidate ownership
 
     $container->addContainer($candidate);
 
-    expect(product($container))->toBe($warmed)
+    $protectedProduct = product($container);
+    $selection = fixtureInstance($protectedProduct->source, Config::class);
+    expect($protectedProduct)->toBe($warmed)
+        ->and($selection->data)->toBe(['selected' => $selected])
+        ->and($selection->environment)->toBe($config->environment)
         ->and(array_count_values($candidate->queries)['lookup'] ?? 0)->toBe(1);
 });
 
 test('later ownership proof cannot invalidate an earlier alias that became protected and was rewarmed', function (): void {
-    $container = (new ContainerBuilder())->addServices([
+    $selected = new \stdClass();
+    $config = new Config(['selected' => $selected, 'ignored' => 'outside selection'], new Environment([]));
+    $container = (new ContainerBuilder($config))->addServices([
         'local.lookup' => new Lookup('local'),
         'trigger' => new Lookup('trigger local'),
     ])->build();
@@ -242,15 +259,21 @@ test('later ownership proof cannot invalidate an earlier alias that became prote
     $container->addContainer($candidate);
     $inspection = array_count_values($candidate->queries);
 
+    $protectedProduct = product($container);
+    $selection = fixtureInstance($protectedProduct->source, Config::class);
     expect($state->warmed)->toBeInstanceOf(Product::class)
-        ->and(product($container))->toBe($state->warmed)
+        ->and($protectedProduct)->toBe($state->warmed)
+        ->and($selection->data)->toBe(['selected' => $selected])
+        ->and($selection->environment)->toBe($config->environment)
         ->and(product($container, 'trigger.product')->source)->toBe($replacement)
         ->and($inspection['lookup'] ?? 0)->toBe(1)
         ->and($inspection['trigger'] ?? 0)->toBe(1);
 });
 
 test('final ownership proof continues to later public dependencies after protecting its current alias', function (): void {
-    $container = (new ContainerBuilder())->addServices([
+    $selected = new \stdClass();
+    $config = new Config(['selected' => $selected, 'ignored' => 'outside selection'], new Environment([]));
+    $container = (new ContainerBuilder($config))->addServices([
         'local.lookup' => new Lookup('local'),
         'second.lookup' => new Lookup('second local'),
     ])->build();
@@ -283,8 +306,12 @@ test('final ownership proof continues to later public dependencies after protect
     $inspection = array_count_values($candidate->queries);
     $current = product($container, 'second.product');
 
+    $protectedProduct = product($container);
+    $selection = fixtureInstance($protectedProduct->source, Config::class);
     expect($state->warmed)->toBeInstanceOf(Product::class)
-        ->and(product($container))->toBe($state->warmed)
+        ->and($protectedProduct)->toBe($state->warmed)
+        ->and($selection->data)->toBe(['selected' => $selected])
+        ->and($selection->environment)->toBe($config->environment)
         ->and($current)->not->toBe($previous)
         ->and($current->source)->toBe($replacement)
         ->and($inspection['lookup'] ?? 0)->toBe(1)
