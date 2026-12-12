@@ -98,9 +98,13 @@ test('class Proxy defers a custom value provider without treating it as an injec
     Assert::assertInstanceOf($class, $fresh);
     expect($fresh)->not->toBe($first)
         ->and($reflection->isUninitializedLazyObject($fresh))->toBeTrue()
+        ->and(Product::$constructions)->toBe(1)
+        ->and($handler->calls)->toBe(1)
+        ->and($container->get($class))->toBe($first)
         ->and($fresh->label)->toBe('provided')
         ->and(Product::$constructions)->toBe(2)
-        ->and($handler->calls)->toBe(2);
+        ->and($handler->calls)->toBe(2)
+        ->and($container->get($class))->toBe($first);
 })->with(['Proxy first' => false, 'provider first' => true])
     ->with(['cached' => false, 'non-memoized' => true]);
 
