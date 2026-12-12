@@ -102,6 +102,7 @@ test('prepared named class acceptance matches contextual native type inspection'
     $method = new \ReflectionMethod(WideTarget::class, 'read');
     $both = new class () implements WideTargetLeft, WideTargetRight {};
     $left = new class () implements WideTargetLeft {};
+    $right = new class () implements WideTargetRight {};
     $values = [
         'null' => null,
         'false' => false,
@@ -115,6 +116,7 @@ test('prepared named class acceptance matches contextual native type inspection'
         'self' => new WideTarget(),
         'both' => $both,
         'left' => $left,
+        'right' => $right,
     ];
     $declarations = [
         ...$method->getParameters(),
@@ -124,7 +126,7 @@ test('prepared named class acceptance matches contextual native type inspection'
     $accepted = [
         ['self'], // self
         ['null', 'parent', 'self'], // ?parent
-        ['both', 'left'], // union
+        ['both', 'left', 'right'], // union
         ['both'], // intersection
         ['integer'], // int
         array_keys($values), // mixed

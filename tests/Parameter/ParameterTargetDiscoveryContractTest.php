@@ -40,9 +40,14 @@ final class MetadataTraitConsumer
     use InvalidMetadata;
 }
 
-final class NoOpRule implements AttributeCompositionRuleInterface
+final class RecordingRule implements AttributeCompositionRuleInterface
 {
-    public function validate(AttributeUsage $attribute, AttributeSet $set): void {}
+    public bool $validated = false;
+
+    public function validate(AttributeUsage $attribute, AttributeSet $set): void
+    {
+        $this->validated = true;
+    }
 }
 
 final class MetadataResolver implements ParameterResolverInterface
@@ -134,7 +139,7 @@ test('parameter attribute discovery observes a query alias revealed after an alr
     $late = 'AliasLoader_' . $suffix;
     /** @var class-string<Label> $query Alias declared by the autoloader below. */
     $query = __NAMESPACE__ . '\\Query_' . $suffix;
-    $target = new ParameterTarget(new ReflectionParameter(declareTarget('KnownLabel("first"), ' . $late), 0));
+    $target = new ParameterTarget(new ReflectionParameter(declareTarget('KnownLabel("declared alias"), ' . $late), 0));
     $loader = static function (string $class) use ($late, $query): void {
         if ($class === __NAMESPACE__ . '\\' . $late) {
             class_alias(Label::class, $query);
@@ -151,10 +156,12 @@ test('parameter attribute discovery observes a query alias revealed after an alr
         } else {
             $first = $target->firstAttribute($query);
             $second = $target->firstAttribute($query);
-            expect($first)->toBeInstanceOf(Label::class)
-                ->and($second)->toBeInstanceOf(Label::class)
+            expect($first)->toBeInstanceOf(KnownLabel::class)
+                ->and($second)->toBeInstanceOf(KnownLabel::class)
                 ->and($second)->not->toBe($first)
-                ->and(Label::$constructed)->toBe(['first', 'first']);
+                ->and($first?->value)->toBe('declared alias')
+                ->and($second?->value)->toBe('declared alias')
+                ->and(Label::$constructed)->toBe(['declared alias', 'declared alias']);
         }
     } finally {
         spl_autoload_unregister($loader);
@@ -204,21 +211,36 @@ test('successful parameter attribute presence checks do not load unrelated decla
 })->with(['exact declaration' => true, 'inherited first declaration' => false]);
 
 test('loaded trait metadata retains its native instantiation failure', function (): void {
-    $target = new ParameterTarget(new ReflectionParameter(declareTarget('InvalidMetadata'), 0));
+    $parameter = new ReflectionParameter(declareTarget('InvalidMetadata'), 0);
+    $target = new ParameterTarget($parameter);
+    try {
+        $parameter->getAttributes()[0]->newInstance();
+        \PHPUnit\Framework\Assert::fail('Native trait metadata unexpectedly instantiated.');
+    } catch (\Error $native) {
+        $expectedClass = $native::class;
+        $expectedMessage = $native->getMessage();
+    }
 
-    expect($target->hasAttribute(InvalidMetadata::class))->toBeTrue()
-        ->and(fn() => $target->firstAttribute(InvalidMetadata::class))->toThrow(\Error::class)
-        ->and(Label::$constructed)->toBe([]);
+    expect($target->hasAttribute(InvalidMetadata::class))->toBeTrue();
+    try {
+        $target->firstAttribute(InvalidMetadata::class);
+        \PHPUnit\Framework\Assert::fail('Expected the native attribute failure.');
+    } catch (\Error $failure) {
+        expect($failure::class)->toBe($expectedClass)
+            ->and($failure->getMessage())->toBe($expectedMessage);
+    }
+    expect(Label::$constructed)->toBe([]);
 });
 
 test('custom resolvers observe the first declared metadata on both cold and repeated callable invocations', function (bool $uncached): void {
     $suffix = bin2hex(random_bytes(5));
     $early = 'ResolverEarly_' . $suffix;
     $late = 'ResolverLate_' . $suffix;
-    $function = declareTarget($early . '("first"), ' . $late . '("last")');
+    $function = declareTarget($early . '("first"), ' . $late . '("last"), Metadata');
+    $rule = new RecordingRule();
     $resolver = new MetadataResolver();
     $container = (new ContainerBuilder())
-        ->addAttributeDefinition(new AttributeDefinition(Metadata::class, rules: $uncached ? [new NoOpRule()] : []))
+        ->addAttributeDefinition(new AttributeDefinition(Metadata::class, rules: $uncached ? [$rule] : []))
         ->addParameterResolver($resolver, 2000)
         ->build();
     $loader = static function (string $class) use ($early, $late, $resolver): void {
@@ -230,10 +252,13 @@ test('custom resolvers observe the first declared metadata on both cold and repe
     spl_autoload_register($loader);
 
     try {
-        expect($container->call($function))->toBe('first')
-            ->and($container->call($function))->toBe('first')
-            ->and($resolver->executions)->toBe(2)
-            ->and(Label::$constructed)->toBe(['first', 'first']);
+        foreach ([1, 2] as $attempt) {
+            $rule->validated = false;
+            expect($container->call($function))->toBe('first')
+                ->and($rule->validated)->toBe($uncached)
+                ->and($resolver->executions)->toBe($attempt);
+        }
+        expect(Label::$constructed)->toBe(['first', 'first']);
     } finally {
         spl_autoload_unregister($loader);
     }

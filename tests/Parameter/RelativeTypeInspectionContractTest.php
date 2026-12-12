@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\DI\Tests\Parameter\RelativeTypeInspectionContract;
 
+use Componenta\DI\Exception\ResolutionException;
 use Componenta\DI\Resolver\TypeHints;
 use Componenta\DI\Tests\Support\ContainerBuilder;
 use Error;
@@ -50,14 +51,32 @@ test('intersection parameters accept type-keyed objects only when every componen
     $container = (new ContainerBuilder())->build();
     $value = new IntersectionValue();
     $partial = new class () implements IntersectionLeft {};
-    $callback = static fn(IntersectionLeft&IntersectionRight $value): object => $value;
+    $rightOnly = new class () implements IntersectionRight {};
+    $calls = 0;
+    $callback = static function (IntersectionLeft&IntersectionRight $value) use (&$calls): object {
+        ++$calls;
+        return $value;
+    };
+
+    foreach ([IntersectionLeft::class => $partial, IntersectionRight::class => $rightOnly] as $key => $candidate) {
+        try {
+            $container->call($callback, [$key => $candidate]);
+            \PHPUnit\Framework\Assert::fail('A single interface cannot satisfy the intersection.');
+        } catch (ResolutionException $failure) {
+            expect($failure->parameterName)->toBe('value')
+                ->and($failure->parameterPosition)->toBe(0)
+                ->and($failure->providedParameterTypes)->toBe([$key => get_debug_type($candidate)])
+                ->and($calls)->toBe(0);
+        }
+    }
 
     expect($container->call($callback, [IntersectionLeft::class => $value]))->toBe($value)
         ->and($container->call($callback, [IntersectionRight::class => $value]))->toBe($value)
         ->and($container->call($callback, [
             IntersectionLeft::class => $partial,
             IntersectionRight::class => $value,
-        ]))->toBe($value);
+        ]))->toBe($value)
+        ->and($calls)->toBe(3);
 });
 
 test('native static types use the provided late static context', function (): void {

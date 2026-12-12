@@ -21,9 +21,14 @@ use ReflectionParameter;
 #[Attribute(Attribute::TARGET_PARAMETER)]
 final class UncachedMarker {}
 
-final class NoOpRule implements AttributeCompositionRuleInterface
+final class RecordingRule implements AttributeCompositionRuleInterface
 {
-    public function validate(AttributeUsage $attribute, AttributeSet $set): void {}
+    public bool $validated = false;
+
+    public function validate(AttributeUsage $attribute, AttributeSet $set): void
+    {
+        $this->validated = true;
+    }
 }
 
 final class CallableOwner
@@ -43,7 +48,7 @@ final class Receiver
      * @param list<int> $next
      * @return array{string,list<int>}
      */
-    public function consume(callable $value, array $next): array
+    public function consume(#[UncachedMarker] callable $value, array $next): array
     {
         ++$this->calls;
         return [$value(), $next];
@@ -81,9 +86,8 @@ test('parameter result validation owns the tuple it accepted across autoloading 
 ): void {
     $extension = new ReferencedResolver();
     $builder = (new ContainerBuilder())->addParameterResolver($extension, 2000);
-    if ($uncached) {
-        $builder->addAttributeDefinition(new AttributeDefinition(UncachedMarker::class, rules: [new NoOpRule()]));
-    }
+    $rule = new RecordingRule();
+    $builder->addAttributeDefinition(new AttributeDefinition(UncachedMarker::class, rules: $uncached ? [$rule] : []));
     [$container, $runtime] = $builder->assemble();
     $receiver = new Receiver();
     $parameters = $runtime->parameters;
@@ -92,6 +96,7 @@ test('parameter result validation owns the tuple it accepted across autoloading 
     $contexts = [];
 
     foreach ([1, 2] as $attempt) {
+        $rule->validated = false;
         $requested = __NAMESPACE__ . '\\PendingOwner_' . bin2hex(random_bytes(5));
         $original = $requested . '::value';
         $extension->position = 0;
@@ -134,6 +139,7 @@ test('parameter result validation owns the tuple it accepted across autoloading 
         } finally {
             spl_autoload_unregister($loader);
         }
+        expect($rule->validated)->toBe($uncached);
     }
 })->with(['position', 'value', 'both'])
     ->with(['call' => false, 'single parameter' => true])

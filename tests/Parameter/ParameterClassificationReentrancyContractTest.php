@@ -97,7 +97,11 @@ test('immutable classification tolerates metadata refreshed by nested or interle
         ->addParameterResolver(new TypeClassifier(), -1000)
         ->assemble();
     $nestedResults = [];
-    $loader = static function (string $class) use ($type, $attribute, $container, $suspend, &$nestedResults): void {
+    $nested = static fn(): mixed => $container->call(
+        static fn(string $marker): string => $marker . '-result',
+        ['marker' => 'nested'],
+    );
+    $loader = static function (string $class) use ($type, $attribute, $nested, $suspend, &$nestedResults): void {
         if ($class !== __NAMESPACE__ . '\\' . $type) {
             return;
         }
@@ -110,7 +114,7 @@ test('immutable classification tolerates metadata refreshed by nested or interle
         if ($suspend) {
             Fiber::suspend('metadata-loaded');
         } else {
-            $nestedResults[] = $container->call(static fn(): string => 'nested-result');
+            $nestedResults[] = $nested();
         }
     };
     spl_autoload_register($loader);
@@ -122,22 +126,23 @@ test('immutable classification tolerates metadata refreshed by nested or interle
         $target = $resolver->target(new ReflectionFunction($callable)->getParameters()[0]);
         $operation = $path === 'call'
             ? static fn(): mixed => $container->call($callable)
-            : static fn(): mixed => $resolver->resolveParameter($target, new ParameterResolutionContext())[1];
+            : static fn(): mixed => $resolver->resolveParameter($target, new ParameterResolutionContext());
+        $expected = $path === 'call' ? 'source-value' : [0, 'source-value'];
 
         if ($suspend) {
             $fiber = new Fiber($operation);
             expect($fiber->start())->toBe('metadata-loaded');
-            $nestedResults[] = $container->call(static fn(): string => 'nested-result');
+            $nestedResults[] = $nested();
             $fiber->resume();
             $result = $fiber->getReturn();
         } else {
             $result = $operation();
         }
 
-        expect($result)->toBe('source-value')
+        expect($result)->toBe($expected)
             ->and($nestedResults)->toBe(['nested-result'])
             ->and($handler->calls)->toBe(1)
-            ->and($operation())->toBe('source-value')
+            ->and($operation())->toBe($expected)
             ->and($handler->calls)->toBe(2);
     } finally {
         spl_autoload_unregister($loader);
