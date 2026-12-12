@@ -11,6 +11,7 @@ use Componenta\DI\Attribute\SetUp;
 use Componenta\DI\Exception\ResolutionException;
 use Componenta\DI\Tests\Support\ContainerBuilder;
 use LogicException;
+use ReflectionClass;
 
 use function Componenta\DI\Tests\Support\fixtureInstance;
 
@@ -75,7 +76,8 @@ test('parent and child private properties with the same name receive their own s
             throw new LogicException('Expected the private-property owner.');
         }
 
-        expect($entry->parentDependency())->toBe($parent)
+        expect($entry::class)->toBe(new ReflectionClass($class)->getName())
+            ->and($entry->parentDependency())->toBe($parent)
             ->and($entry->childDependency())->toBe($child);
     }
 })->with([ChildOwner::class, LazyChildOwner::class, ProxyChildOwner::class]);
