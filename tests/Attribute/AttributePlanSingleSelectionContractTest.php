@@ -100,15 +100,29 @@ test('set selection accounts for every match when a selector becomes available d
     string $mode,
 ): void {
     $registry = new AttributeDefinitionRegistry();
-    $registry->register(new AttributeDefinition(PlanSelectionTag::class, capabilities: [PlanSelectionDerivedCapability::class]));
-    $registry->register(new AttributeDefinition(PlanSelectionOtherTag::class));
+    $tag = new AttributeDefinition(PlanSelectionTag::class, capabilities: [PlanSelectionDerivedCapability::class]);
+    $other = new AttributeDefinition(PlanSelectionOtherTag::class);
+    $registry->register($tag);
+    $registry->register($other);
     $function = $mode === 'only prefix' ? 'planSelectionMixed' : 'planSelectionTwo';
     $parameter = new ReflectionFunction(__NAMESPACE__ . '\\' . $function)->getParameters()[0];
-    $set = new AttributeSet(new AttributePlanBuilder($registry)->build($parameter)->usages);
+    $usages = new AttributePlanBuilder($registry)->build($parameter)->usages;
+    expect($usages)->toHaveCount(2)
+        ->and($usages[0]->attributeClass)->toBe(PlanSelectionTag::class)
+        ->and($usages[1]->attributeClass)->toBe($mode === 'only prefix' ? PlanSelectionOtherTag::class : PlanSelectionTag::class)
+        ->and($usages[0]->definition)->toBe($tag)
+        ->and($usages[1]->definition)->toBe($mode === 'only prefix' ? $other : $tag)
+        ->and($usages[0] === $usages[1])->toBeFalse();
+
+    $set = new AttributeSet($usages);
+    expect($set->attributes)->toHaveCount(2)
+        ->and(in_array($usages[0], $set->attributes, true))->toBeTrue()
+        ->and(in_array($usages[1], $set->attributes, true))->toBeTrue();
+
     $matches = match ($mode) {
         'absent' => [],
-        'only prefix' => [$set->attributes[0]],
-        default => $set->attributes,
+        'only prefix' => [$usages[0]],
+        default => $usages,
     };
 
     /** @var class-string $alias */
@@ -139,7 +153,13 @@ test('set selection accounts for every match when a selector becomes available d
         };
         foreach ([1, 2] as $invocation) {
             if ($query === 'all') {
-                expect($set->all($alias))->toBe($matches);
+                $selected = $set->all($alias);
+                expect($selected)->toHaveCount(count($matches));
+                foreach ($matches as $match) {
+                    expect(in_array($match, $selected, true))->toBeTrue();
+                }
+                // Preserve the existing relative-order check without requiring an unordered set to preserve input order.
+                expect($selected)->toBe(count($matches) === 2 ? $set->attributes : $matches);
             } elseif ($query === 'has') {
                 expect($set->has($alias))->toBe($matches !== []);
             } elseif (count($matches) > 1) {
