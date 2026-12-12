@@ -194,6 +194,8 @@ test('a nested registration can change ownership that consulted the existing reg
         ->and($container->get('owner'))->toBe($introducesFeature ? $remote : $local)
         ->and($resolved)->toEqual(new Product($introducesFeature ? 'base:remote' : 'base:local'))
         ->and($container->get('entry'))->toBe($resolved);
+    expect($container->has($introducesFeature ? 'feature' : 'unrelated'))->toBeTrue()
+        ->and($container->get($introducesFeature ? 'feature' : 'unrelated'))->toBeTrue();
 })->with(['registration enables the earlier owner' => true, 'registration leaves ownership unchanged' => false]);
 
 test('an attached container caches its result only after its dependency has a complete route', function (bool $provisional): void {
@@ -587,6 +589,8 @@ test('a provider added during another dependency check can release an already in
         expect($container->get('entry'))->toBe($warm);
     }
     expect($checksDuringRegistration)->toBe($introducesFeature ? 1 : 0);
+    expect($container->has($introducesFeature ? 'feature' : 'unrelated'))->toBeTrue()
+        ->and($container->get($introducesFeature ? 'feature' : 'unrelated'))->toBeTrue();
 })->with(['registry-dependent owner releases the entry' => true, 'unrelated append preserves ownership' => false]);
 
 test('external registration refreshes a candidate answer that used an earlier registry', function (bool $mounted, ?bool $readByValue, bool $appendInsideProbe): void {
@@ -643,6 +647,8 @@ test('external registration refreshes a candidate answer that used an earlier re
             ->and($container->get('entry'))->toBe($warm);
     }
     expect($checksDuringRegistration)->toBe($readByValue === null ? 1 : 2);
+    expect($container->has('feature'))->toBeTrue()
+        ->and($container->get('feature'))->toBeTrue();
 })->with([
     'availability before first provider' => [false, false],
     'cached value before first provider' => [false, true],
