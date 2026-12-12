@@ -22,6 +22,8 @@ use function Componenta\DI\Tests\Support\fixtureInstance;
 final class Product
 {
     public bool $ready = true;
+
+    public function __construct(public int $generation) {}
 }
 
 abstract class Owner
@@ -71,7 +73,7 @@ test('Make rejects a newly selected Proxy after using the eager factory', functi
                 if (!class_exists($aliasName, false)) {
                     class_alias($discovery === 'late proxy' ? Proxy::class : Note::class, $aliasName);
                 }
-                return new Product();
+                return new Product(Trace::$factoryCalls);
             },
         ],
     ]);
@@ -95,7 +97,8 @@ test('Make rejects a newly selected Proxy after using the eager factory', functi
     expect(new ReflectionClass(Product::class)->isUninitializedLazyObject($product))->toBe($proxy)
         ->and(Trace::$factoryCalls)->toBe($discovery === 'preloaded' ? 0 : 1)
         ->and(Trace::$bodyCalls)->toBe($placement === 'property' ? 0 : 1)
-        ->and($product->ready)->toBeTrue();
+        ->and($product->ready)->toBeTrue()
+        ->and($product->generation)->toBe($discovery === 'late proxy' ? 2 : 1);
     expect(Trace::$factoryCalls)->toBe($discovery === 'late proxy' ? 2 : 1);
 })->with(['compatibility' => false, 'targeted' => true])
     ->with(['property', 'constructor', 'callable'])
