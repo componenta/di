@@ -40,9 +40,14 @@ final class MetadataTraitConsumer
     use InvalidMetadata;
 }
 
-final class NoOpRule implements AttributeCompositionRuleInterface
+final class RecordingRule implements AttributeCompositionRuleInterface
 {
-    public function validate(AttributeUsage $attribute, AttributeSet $set): void {}
+    public bool $validated = false;
+
+    public function validate(AttributeUsage $attribute, AttributeSet $set): void
+    {
+        $this->validated = true;
+    }
 }
 
 final class MetadataResolver implements ParameterResolverInterface
@@ -215,10 +220,11 @@ test('custom resolvers observe the first declared metadata on both cold and repe
     $suffix = bin2hex(random_bytes(5));
     $early = 'ResolverEarly_' . $suffix;
     $late = 'ResolverLate_' . $suffix;
-    $function = declareTarget($early . '("first"), ' . $late . '("last")');
+    $function = declareTarget($early . '("first"), ' . $late . '("last"), Metadata');
+    $rule = new RecordingRule();
     $resolver = new MetadataResolver();
     $container = (new ContainerBuilder())
-        ->addAttributeDefinition(new AttributeDefinition(Metadata::class, rules: $uncached ? [new NoOpRule()] : []))
+        ->addAttributeDefinition(new AttributeDefinition(Metadata::class, rules: $uncached ? [$rule] : []))
         ->addParameterResolver($resolver, 2000)
         ->build();
     $loader = static function (string $class) use ($early, $late, $resolver): void {
@@ -230,10 +236,13 @@ test('custom resolvers observe the first declared metadata on both cold and repe
     spl_autoload_register($loader);
 
     try {
-        expect($container->call($function))->toBe('first')
-            ->and($container->call($function))->toBe('first')
-            ->and($resolver->executions)->toBe(2)
-            ->and(Label::$constructed)->toBe(['first', 'first']);
+        foreach ([1, 2] as $attempt) {
+            $rule->validated = false;
+            expect($container->call($function))->toBe('first')
+                ->and($rule->validated)->toBe($uncached)
+                ->and($resolver->executions)->toBe($attempt);
+        }
+        expect(Label::$constructed)->toBe(['first', 'first']);
     } finally {
         spl_autoload_unregister($loader);
     }
