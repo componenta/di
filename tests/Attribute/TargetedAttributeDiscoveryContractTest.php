@@ -50,10 +50,11 @@ test('the targeted mode confines an optional loader failure to the target that u
     [$class, $attribute] = feature();
     $container->make($class);
     $loads = 0;
-    $loader = static function (string $name) use ($attribute, &$loads): void {
+    $cause = new LogicException('The optional feature is temporarily unavailable.');
+    $loader = static function (string $name) use ($attribute, &$loads, $cause): void {
         if ($name === $attribute) {
             ++$loads;
-            throw new LogicException('The optional feature is temporarily unavailable.');
+            throw $cause;
         }
     };
     spl_autoload_register($loader);
@@ -63,10 +64,17 @@ test('the targeted mode confines an optional loader failure to the target that u
             ->and($container->make(IndependentFeature::class))->toBeInstanceOf(IndependentFeature::class)
             ->and($container->get(IndependentFeature::class))->toBeInstanceOf(IndependentFeature::class)
             ->and($container->call(static fn(): string => 'healthy'))->toBe('healthy')
-            ->and($loads)->toBe(0)
-            ->and(fn() => $container->make($class))
-            ->toThrow(ResolutionException::class, 'The optional feature is temporarily unavailable.')
-            ->and($loads)->toBe(1);
+            ->and($loads)->toBe(0);
+
+        try {
+            $container->make($class);
+            \PHPUnit\Framework\Assert::fail('Expected the optional feature loader failure.');
+        } catch (ResolutionException $failure) {
+            expect($failure->getPrevious())->toBe($cause)
+                ->and($failure->serviceId)->toBe($class)
+                ->and($failure->getMessage())->toContain($cause->getMessage())
+                ->and($loads)->toBe(1);
+        }
     } finally {
         spl_autoload_unregister($loader);
     }
