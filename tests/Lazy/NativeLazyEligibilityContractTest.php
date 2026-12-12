@@ -548,13 +548,19 @@ test('warm structural eligibility is shared across native lazy strategies withou
         gc_collect_cycles();
         expect($weak->get())->toBeNull();
 
-        $target = new ProxyFactory()->makeProxy($requested, static function (NativeLazyEligibilityPrivateGrandchild $target): NativeLazyEligibilityPrivateGrandchild {
+        $proxyFactory = new ProxyFactory();
+        $callback = static function (NativeLazyEligibilityPrivateGrandchild $target): NativeLazyEligibilityPrivateGrandchild {
             $backing = new NativeLazyEligibilityPrivateGrandchild();
             $backing->initialize();
             return $backing;
-        });
+        };
+        $weakCallback = WeakReference::create($callback);
+        $target = $proxyFactory->makeProxy($requested, $callback);
         expect($reflection->isUninitializedLazyObject($target))->toBeTrue()
             ->and($target->read())->toBe('initialized');
+        unset($callback, $target);
+        gc_collect_cycles();
+        expect($weakCallback->get())->toBeNull();
     }
 
     foreach ([false, true, false, true] as $proxy) {
