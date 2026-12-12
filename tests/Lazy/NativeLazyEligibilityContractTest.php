@@ -360,7 +360,9 @@ test('native allocation failures keep their original cause ahead of propertyless
     } catch (ResolutionException $error) {
         $previous = $error->getPrevious();
         expect($previous)->toBeInstanceOf($nativeFailure::class);
-        expect($previous?->getMessage())->toBe($nativeFailure->getMessage())
+        expect($previous === null ? null : $previous::class)->toBe($nativeFailure::class)
+            ->and($previous?->getMessage())->toBe($nativeFailure->getMessage())
+            ->and($previous?->getCode())->toBe($nativeFailure->getCode())
             ->and($error->serviceId)->toBe($class)
             ->and($calls)->toBe(0);
         return;
