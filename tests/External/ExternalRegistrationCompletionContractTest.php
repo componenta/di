@@ -474,7 +474,8 @@ test('a registration ownership probe is isolated to its execution while suspende
     $registration = new Fiber(static fn() => $container->addContainer(new OwnershipContainer(['candidate.entry' => 'registered'])));
 
     expect($registration->start())->toBe('checking ownership')
-        ->and($container->get('owner'))->toBe($remote);
+        ->and($container->get('owner'))->toBe($remote)
+        ->and($container->has('candidate.entry'))->toBeFalse();
     $registration->resume();
 
     expect($state->nested)->toBe($local)
