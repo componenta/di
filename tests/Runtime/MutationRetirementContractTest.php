@@ -196,6 +196,16 @@ test('a retired factory failure reports a committed definition after shared and 
         ->and($error->getMessage())->toContain('committed');
 });
 
+function assertSourceFailure(?Throwable $error, Throwable $cause): void
+{
+    if (!$error instanceof MutationRetirementException) {
+        throw new LogicException('Expected committed cache retirement failure.');
+    }
+    expect($error->id)->toBe('source')
+        ->and($error->causes)->toBe([$cause])
+        ->and($error->getPrevious())->toBe($cause);
+}
+
 test('throwing cache wrapper retirement cannot leave a sibling alias with its old result', function (): void {
     $container = (new ContainerBuilder())
         ->addService('source', new Product('old'))
@@ -224,10 +234,7 @@ test('throwing cache wrapper retirement cannot leave a sibling alias with its ol
             ->and(wrapper($container, 'a')->source->label)->toBe('new')
             ->and(wrapper($container, 'b')->source->label)->toBe('new')
             ->and($error)->toBeInstanceOf(MutationRetirementException::class);
-        if (!$error instanceof MutationRetirementException) {
-            throw new LogicException('Expected committed cache retirement failure.');
-        }
-        expect($error->causes)->toBe([$cause]);
+        assertSourceFailure($error, $cause);
     } finally {
         Wrapper::$retire = null;
     }
@@ -391,6 +398,7 @@ test('a nested mutation from retirement remains current after the outer failure'
             ->and($entered)->toBeTrue()
             ->and(wrapper($container, 'a')->source->label)->toBe('nested')
             ->and(wrapper($container, 'b')->source->label)->toBe('nested');
+        assertSourceFailure($error, $cause);
     } finally {
         Wrapper::$retire = null;
     }
@@ -428,6 +436,7 @@ test('suspended retirement performs no later writes over a newer mutation', func
             ->and($latest[1]->source->label)->toBe('newest')
             ->and(wrapper($container, 'a'))->toBe($latest[0])
             ->and(wrapper($container, 'b'))->toBe($latest[1]);
+        assertSourceFailure($error, $cause);
     } finally {
         Wrapper::$retire = null;
         if ($fiber->isSuspended()) {
