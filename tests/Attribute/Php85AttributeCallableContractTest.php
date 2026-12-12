@@ -4,27 +4,18 @@ declare(strict_types=1);
 
 namespace Componenta\DI\Tests\Attribute\Php85AttributeCallableContract;
 
+use function Componenta\DI\Tests\Support\runPhpFixture;
+
 /** @return array{code:int,stdout:string,stderr:string} */
 function nativeFixture(string $name, string $mode = 'cached'): array
 {
     $root = dirname(__DIR__, 2);
-    $process = proc_open([
-        PHP_BINARY,
-        '-n',
+    return runPhpFixture(
         $root . '/tests/Fixtures/Php85Callbacks/' . $name . '.php.fixture',
         $root . '/vendor/autoload.php',
         $root . '/src',
         $mode,
-    ], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-    if (!is_resource($process)) {
-        throw new \RuntimeException('Could not start the native PHP fixture.');
-    }
-    fclose($pipes[0]);
-    $stdout = stream_get_contents($pipes[1]);
-    fclose($pipes[1]);
-    $stderr = stream_get_contents($pipes[2]);
-    fclose($pipes[2]);
-    return ['code' => proc_close($process), 'stdout' => $stdout, 'stderr' => $stderr];
+    );
 }
 
 test('native Init expressions preserve legacy callables lexical scope state and lifetime', function (string $mode): void {

@@ -20,6 +20,8 @@ use Reflector;
 use RuntimeException;
 use Throwable;
 
+use function Componenta\DI\Tests\Support\runPhpFixture;
+
 #[Attribute(Attribute::TARGET_CLASS)]
 final class DiscoveredMarker {}
 
@@ -300,9 +302,7 @@ test('direct plans include attributes discovered during cold plan materializatio
             'warm' => $first === $second,
         ], JSON_THROW_ON_ERROR);
         PHP;
-    $process = proc_open([
-        PHP_BINARY,
-        '-n',
+    $result = runPhpFixture(
         '-r',
         $script,
         $root . '/tests/Support/SubprocessAutoload.php',
@@ -311,19 +311,11 @@ test('direct plans include attributes discovered during cold plan materializatio
         $timing,
         $component,
         $discovery,
-    ], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-    if (!is_resource($process)) {
-        throw new LogicException('Could not start the cold plan fixture.');
-    }
-    fclose($pipes[0]);
-    $stdout = stream_get_contents($pipes[1]);
-    fclose($pipes[1]);
-    $stderr = stream_get_contents($pipes[2]);
-    fclose($pipes[2]);
+    );
 
-    expect(proc_close($process))->toBe(0, $stdout . $stderr)
-        ->and($stderr)->toBe('')
-        ->and(json_decode($stdout, true, flags: JSON_THROW_ON_ERROR))->toBe([
+    expect($result['code'])->toBe(0, $result['stdout'] . $result['stderr'])
+        ->and($result['stderr'])->toBe('')
+        ->and(json_decode($result['stdout'], true, flags: JSON_THROW_ON_ERROR))->toBe([
             'loads' => 1,
             'first' => 1,
             'second' => 1,
