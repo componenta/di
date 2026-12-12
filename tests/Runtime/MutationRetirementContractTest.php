@@ -179,9 +179,13 @@ test('a retired factory failure reports a committed definition after shared and 
         static fn(): Product => new Product('new'),
     ))));
 
-    expect($container->get('product'))->toEqual(new Product('new'))
-        ->and($container->get('product') === $old)->toBeFalse()
-        ->and($container->make('product'))->toEqual(new Product('new'))
+    $shared = $container->get('product');
+    $fresh = $container->make('product');
+    expect($shared)->toEqual(new Product('new'))
+        ->and($shared)->not->toBe($old)
+        ->and($container->get('product'))->toBe($shared)
+        ->and($fresh)->toEqual(new Product('new'))
+        ->and($fresh)->not->toBe($shared)
         ->and($error)->toBeInstanceOf(MutationRetirementException::class);
     if (!$error instanceof MutationRetirementException) {
         throw new LogicException('Expected committed retirement failure.');
