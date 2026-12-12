@@ -104,12 +104,18 @@ test('a constructor policy loaded by a member attribute applies before object in
     }
     $container = $builder->build();
 
+    if ($bootstrap) {
+        expect($created)->toBeInstanceOf($class);
+    }
     if ($inherited) {
         expect($container->has(__NAMESPACE__ . '\\' . $parent))->toBeTrue()
             ->and(LoadConstructorPolicy::$instances)->toBe([]);
     }
+    $first = null;
     for ($iteration = 1; $iteration <= 2; ++$iteration) {
-        $object = $iteration === 1 && $created !== null ? $created : $container->make($class);
+        $object = $iteration === 1 && $bootstrap ? $created : $container->make($class);
+        expect($object)->toBeInstanceOf($class)->and($object === $first)->toBeFalse();
+        $first = $object;
         if (!$object instanceof LateConstructorPolicyState) {
             throw new LogicException('Expected the created object.');
         }
