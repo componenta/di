@@ -81,6 +81,8 @@ test('promoted properties follow attribute injection or explicit ClassDefinition
     }
     $dependency = new PromotedPropertyDependency();
     $events = new PromotedPropertyEvents();
+    $explicitDependency = new PromotedPropertyDependency();
+    $explicitEvents = new PromotedPropertyEvents();
     $container = (new ContainerFactory())->create(
         new Config(['promoted.label' => 'configured'], new Environment([])),
         new DependencyDefinitions([
@@ -88,7 +90,7 @@ test('promoted properties follow attribute injection or explicit ClassDefinition
                 PromotedPropertyDependency::class => $dependency,
                 PromotedPropertyEvents::class => $events,
             ],
-            'factories' => $useDefinition ? [$class => ClassDefinition::create($class)->constructor(['label' => 'explicit', 'dependency' => $dependency, 'events' => $events])] : [],
+            'factories' => $useDefinition ? [$class => ClassDefinition::create($class)->constructor(['label' => 'explicit', 'dependency' => $explicitDependency, 'events' => $explicitEvents])] : [],
         ]),
     )->container;
     if (!$container instanceof Container) {
@@ -98,10 +100,15 @@ test('promoted properties follow attribute injection or explicit ClassDefinition
     $target = $container->make($class);
     Assert::assertInstanceOf($class, $target);
 
-    expect($target->label)->toBe($useDefinition ? 'explicit' : 'configured')
-        ->and($target->dependency)->toBe($dependency)
-        ->and($target->events)->toBe($events)
-        ->and($events->constructions)->toBe($useDefinition ? 1 : 0);
+    $reflection = new \ReflectionClass($class);
+    $deferred = !$useDefinition && !in_array($class, [SkippedMutablePromotedTarget::class, SkippedReadonlyPromotedTarget::class], true);
+    expect($reflection->isUninitializedLazyObject($target))->toBe($deferred)
+        ->and($target->label)->toBe($useDefinition ? 'explicit' : 'configured')
+        ->and($reflection->isUninitializedLazyObject($target))->toBeFalse()
+        ->and($target->dependency)->toBe($useDefinition ? $explicitDependency : $dependency)
+        ->and($target->events)->toBe($useDefinition ? $explicitEvents : $events)
+        ->and($events->constructions)->toBe(0)
+        ->and($explicitEvents->constructions)->toBe($useDefinition ? 1 : 0);
 })->with([
     'mutable' => [SkippedMutablePromotedTarget::class],
     'mutable lazy' => [LazyMutablePromotedTarget::class],
