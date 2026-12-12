@@ -186,7 +186,8 @@ test('callable definition admission snapshots routing references while retaining
     expect($resolved)->toEqual(new Product($original, 'create', 'original'))
         ->and($fresh)->toEqual(new Product($original, 'create', 'original'))
         ->and($resolved->owner)->toBe($original)
-        ->and($fresh->owner)->toBe($original);
+        ->and($fresh->owner)->toBe($original)
+        ->and($fresh)->not->toBe($resolved);
     if ($warm) {
         expect($resolved)->toBe($shared);
     }
@@ -252,7 +253,8 @@ test('deferred factory admission snapshots its service id and method before cold
     expect($resolved)->toEqual(new Product($original, 'create', 'original'))
         ->and($fresh)->toEqual(new Product($original, 'create', 'original'))
         ->and($resolved->owner)->toBe($original)
-        ->and($fresh->owner)->toBe($original);
+        ->and($fresh->owner)->toBe($original)
+        ->and($fresh)->not->toBe($resolved);
     if ($warm) {
         expect($resolved)->toBe($shared);
     }
