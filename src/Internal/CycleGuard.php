@@ -21,10 +21,10 @@ use WeakReference;
  */
 final class CycleGuard
 {
-    /** @var array<string, true> Main execution-context resolution stack. */
+    /** @var array<array-key, string> Main stack maps guard keys to public service IDs. */
     private array $resolving = [];
 
-    /** @var WeakMap<object, array<string, true>> Fiber-keyed execution stacks. */
+    /** @var WeakMap<object, array<array-key, string>> Fiber stacks use the same key-to-ID mapping. */
     private readonly WeakMap $fiberStacks;
 
     /** @var array<string, object> Shared-entry owner token by id. */
@@ -57,42 +57,36 @@ final class CycleGuard
         $execution = Fiber::getCurrent();
         $stack = $execution === null ? $this->resolving : ($this->fiberStacks[$execution] ?? []);
         if (isset($stack[$id])) {
-            throw CircularDependencyException::forService([...array_map('strval', array_keys($stack)), $id]);
+            throw CircularDependencyException::forService([...array_values($stack), $stack[$id]]);
         }
     }
 
     /**
-     * Marks `$id` as in-flight.
+     * Marks `$id` as in-flight. A namespaced lookup key can represent a different public service ID.
      *
      * @throws CircularDependencyException If `$id` is already on the stack.
      */
-    public function enter(string $id, ?object $authority = null): void
+    public function enter(string $id, ?object $authority = null, ?string $serviceId = null): void
     {
         RuntimeCollaboratorOwnership::assertWritable($this, $authority);
         $execution = Fiber::getCurrent();
 
         if ($execution === null) {
             if (isset($this->resolving[$id])) {
-                throw CircularDependencyException::forService([
-                    ...array_map('strval', array_keys($this->resolving)),
-                    $id,
-                ]);
+                throw CircularDependencyException::forService([...array_values($this->resolving), $this->resolving[$id]]);
             }
 
-            $this->resolving[$id] = true;
+            $this->resolving[$id] = $serviceId ?? $id;
             return;
         }
 
         $stack = $this->fiberStacks[$execution] ?? [];
 
         if (isset($stack[$id])) {
-            throw CircularDependencyException::forService([
-                ...array_map('strval', array_keys($stack)),
-                $id,
-            ]);
+            throw CircularDependencyException::forService([...array_values($stack), $stack[$id]]);
         }
 
-        $stack[$id] = true;
+        $stack[$id] = $serviceId ?? $id;
         $this->fiberStacks[$execution] = $stack;
     }
 
@@ -108,18 +102,12 @@ final class CycleGuard
         $execution = Fiber::getCurrent();
         if ($execution === null) {
             if (isset($this->resolving[$id])) {
-                throw CircularDependencyException::forService([
-                    ...array_map('strval', array_keys($this->resolving)),
-                    $id,
-                ]);
+                throw CircularDependencyException::forService([...array_values($this->resolving), $this->resolving[$id]]);
             }
         } else {
             $stack = $this->fiberStacks[$execution] ?? [];
             if (isset($stack[$id])) {
-                throw CircularDependencyException::forService([
-                    ...array_map('strval', array_keys($stack)),
-                    $id,
-                ]);
+                throw CircularDependencyException::forService([...array_values($stack), $stack[$id]]);
             }
         }
 
@@ -134,9 +122,9 @@ final class CycleGuard
         }
 
         if ($execution === null) {
-            $this->resolving[$id] = true;
+            $this->resolving[$id] = $id;
         } else {
-            $stack[$id] = true;
+            $stack[$id] = $id;
             $this->fiberStacks[$execution] = $stack;
         }
         $this->sharedOwners[$id] = $execution === null

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Componenta\DI\Tests\External\ExternalHasRecursionContract;
 
 use Componenta\DI\Container;
+use Componenta\DI\Exception\CircularDependencyException;
 use Componenta\DI\Exception\NotFoundException;
 use Psr\Container\ContainerInterface;
 
@@ -145,8 +146,14 @@ test('recursive external retrieval is rejected before probing ownership again', 
     };
     $di->addContainer($provider);
 
-    expect(fn() => $di->get('entry'))->toThrow(\Componenta\DI\Exception\CircularDependencyException::class)
-        ->and($provider->probes)->toBe(1)
+    try {
+        $di->get('entry');
+        throw new \LogicException('Expected the external cycle to be rejected.');
+    } catch (CircularDependencyException $error) {
+        expect($error->chain)->toBe(['entry', 'entry']);
+    }
+
+    expect($provider->probes)->toBe(1)
         ->and($provider->reads)->toBe(1);
 
     $provider->recursive = false;
