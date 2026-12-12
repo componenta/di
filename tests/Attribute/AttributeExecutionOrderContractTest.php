@@ -179,8 +179,12 @@ it('rejects late object predecessors including dependencies created during boots
     expect(fn() => $container->get($class))->toThrow(AttributeCompositionException::class)
         ->and($log->events)->toBe(['second']);
 
-    $container->get($class);
+    $result = $container->get($class);
     expect($log->events)->toBe(['second', 'first', 'second']);
+    \PHPUnit\Framework\Assert::assertInstanceOf($class, $result);
+    if ($kind === 'property') {
+        expect((new ReflectionProperty($class, 'value'))->getValue($result))->toBe('value:first:second');
+    }
 })->with([
     'class' => ['class', false],
     'property' => ['property', false],
