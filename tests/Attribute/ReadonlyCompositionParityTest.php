@@ -37,11 +37,16 @@ final readonly class ReadonlyTransformB {}
 
 final class ReadonlyTransformHandler implements AttributeHandlerInterface
 {
+    /** @var list<class-string> */
+    public array $observed = [];
+
     public function handle(object $attribute, Reflector $target, ObjectCreationContext $context): void
     {
         if (!$target instanceof ReflectionProperty) {
             throw new \LogicException('ReadonlyTransformHandler requires a property target.');
         }
+
+        $this->observed[] = $attribute::class;
 
         if ($context->propertyClaimed($target)) {
             $current = $context->readProperty($target);
@@ -130,5 +135,8 @@ test('multiple transformers compose before a readonly property is initialized', 
     if (!property_exists($entry, 'value')) {
         throw new \LogicException('Expected the public readonly value.');
     }
-    expect($entry->value)->toBe('seed:next');
+    $observed = $handler->observed;
+    sort($observed, SORT_STRING);
+    expect($entry->value)->toBe('seed:next')
+        ->and($observed)->toBe([ReadonlyTransformA::class, ReadonlyTransformB::class]);
 });
