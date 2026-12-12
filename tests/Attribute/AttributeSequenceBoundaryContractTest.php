@@ -124,13 +124,15 @@ test('a late property Proxy argument rejects a changed prefix before native argu
 
 test('bootstrap rejects an object phase consumed before the first replacement attribute definition', function (): void {
     Events::$values = [];
+    $created = null;
     $builder = (new ContainerBuilder())
         ->replaceAttributeDefinitions()
-        ->addAttributeDefinition(static function (Container $container): AttributeDefinition {
-            $container->make(BootstrapTarget::class);
+        ->addAttributeDefinition(static function (Container $container) use (&$created): AttributeDefinition {
+            $created = $container->make(BootstrapTarget::class);
             return new AttributeDefinition(BootstrapMarker::class, new BeforeHandler(), phase: AttributePhase::BeforeInstantiation);
         });
 
     expect($builder->build(...))->toThrow(InvalidConfigurationException::class, BootstrapTarget::class)
+        ->and($created)->toBeInstanceOf(BootstrapTarget::class)
         ->and(Events::$values)->toBe([]);
 });
