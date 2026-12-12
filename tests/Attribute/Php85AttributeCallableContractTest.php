@@ -20,7 +20,8 @@ function nativeFixture(string $name, string $mode = 'cached'): array
 
 test('native Init expressions preserve legacy callables lexical scope state and lifetime', function (string $mode): void {
     $result = nativeFixture('InitNative', $mode);
-    expect($result['code'])->toBe(0, $result['stdout'] . $result['stderr']);
+    expect($result['code'])->toBe(0, $result['stdout'] . $result['stderr'])
+        ->and($result['stderr'])->toBe('');
     expect(json_decode($result['stdout'], true, flags: JSON_THROW_ON_ERROR))->toBe([
         'source_map' => ['class' => true, 'functions' => true],
         'plan_reused' => $mode === 'cached',
@@ -56,7 +57,8 @@ test('unsupported native callback forms fail at their engine owned boundary', fu
 
 test('native setup callbacks preserve scope state lazy retries and runtime lifetimes', function (string $mode): void {
     $result = nativeFixture('SetUpNative', $mode);
-    expect($result['code'])->toBe(0, $result['stdout'] . $result['stderr']);
+    expect($result['code'])->toBe(0, $result['stdout'] . $result['stderr'])
+        ->and($result['stderr'])->toBe('');
     expect(json_decode($result['stdout'], true, flags: JSON_THROW_ON_ERROR))->toBe([
         'source_map' => ['class' => true, 'functions' => true],
         'plan_reused' => $mode === 'cached',
