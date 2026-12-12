@@ -178,7 +178,9 @@ test('runtime alias mutation cannot retarget an existing delegator to protected 
 
     expect($container->get('protected.alias'))->toBe('base:decorated')
         ->and(fn() => $container->alias('protected.target', ContainerInterface::class))
-        ->toThrow(InvalidConfigurationException::class, 'protected DI id');
+        ->toThrow(InvalidConfigurationException::class, 'protected DI id')
+        ->and($container->get('protected.target'))->toBe('base')
+        ->and($container->get('protected.alias'))->toBe('base:decorated');
 
     $container->set('protected.target', 'next');
 
