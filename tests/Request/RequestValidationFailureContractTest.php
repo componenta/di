@@ -14,6 +14,7 @@ use Componenta\Validation\Validator;
 use Componenta\Validation\ValidatorInterface;
 use LogicException;
 use Nyholm\Psr7\ServerRequest;
+use PHPUnit\Framework\Assert;
 use Psr\Http\Message\ServerRequestInterface;
 
 use function Componenta\DI\Tests\Support\container;
@@ -31,10 +32,12 @@ final class ValidatedInput
 test('failed HTTP validation prevents DTO construction and preserves the validation exception', function (): void {
     ValidatedInput::$constructed = 0;
     $validation = new class () implements ValidationProviderInterface {
+        public ?ValidatorInterface $override = null;
+
         public function provide(string $entryId): ?ValidatorInterface
         {
             return $entryId === ValidatedInput::class
-                ? new Validator(['name' => new Required()])
+                ? $this->override ?? new Validator(['name' => new Required()])
                 : null;
         }
     };
@@ -54,8 +57,23 @@ test('failed HTTP validation prevents DTO construction and preserves the validat
         if (!$failure instanceof ResolutionException) {
             throw new LogicException('Expected request validation to fail.');
         }
-        expect($failure->getPrevious())->toBeInstanceOf(ValidationException::class)
-            ->and(ValidatedInput::$constructed)->toBe(0);
+        $cause = $failure->getPrevious();
+        Assert::assertInstanceOf(ValidationException::class, $cause);
+        expect(ValidatedInput::$constructed)->toBe(0);
+
+        // Replay the real rejection at the validator boundary so its identity is observable.
+        $rejecting = $this->createStub(ValidatorInterface::class);
+        $rejecting->method('validate')->willThrowException($cause);
+        $validation->override = $rejecting;
+        try {
+            $container->call($handler, [ServerRequestInterface::class => $request]);
+            Assert::fail('Expected the validator rejection to propagate.');
+        } catch (ResolutionException $rejection) {
+            expect($rejection->getPrevious())->toBe($cause)
+                ->and(ValidatedInput::$constructed)->toBe(0);
+        } finally {
+            $validation->override = null;
+        }
 
         $result = $container->call($handler, [
             ServerRequestInterface::class => $request->withQueryParams(['name' => 'accepted']),
