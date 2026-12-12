@@ -249,9 +249,18 @@ test('a parameter resolution applies the attribute selection used to classify it
         ->and($resolver->resolveTargets([$target]))->toBe(['fallback']);
 });
 
+final class MappedConstructions
+{
+    /** @var list<string> */
+    public static array $values = [];
+}
+
 final readonly class MappedDto
 {
-    public function __construct(public string $value) {}
+    public function __construct(public string $value)
+    {
+        MappedConstructions::$values[] = $value;
+    }
 }
 
 test('deferred mapped values are checked against the current derived constructor sources', function (string $activation): void {
@@ -300,12 +309,29 @@ test('deferred mapped values are checked against the current derived constructor
         return ConstructionParameters::capture($values, new MappedRequestContext($values));
     });
 
-    if ($activation === 'absent') {
-        $entry = $create();
-        Assert::assertInstanceOf(MappedDto::class, $entry);
-        expect($entry->value)->toBe('mapped');
-    } else {
-        expect($create)->toThrow(RequestParameterSourceConflictException::class, 'Mapped request data key "value"');
+    MappedConstructions::$values = [];
+    try {
+        if ($activation === 'absent') {
+            $entry = $create();
+            Assert::assertInstanceOf(MappedDto::class, $entry);
+            expect($entry->value)->toBe('mapped')
+                ->and(MappedConstructions::$values)->toBe(['mapped']);
+            return;
+        }
+
+        try {
+            $create();
+            Assert::fail('Expected a mapped parameter source conflict.');
+        } catch (RequestParameterSourceConflictException $failure) {
+            expect($failure->getMessage())->toContain('Mapped request data key "value"')
+                ->and($failure->dtoClass)->toBe(MappedDto::class)
+                ->and($failure->key)->toBe('value')
+                ->and($failure->source)->toBe(EntryId::class)
+                ->and($failure->parameter)->toBe('value')
+                ->and(MappedConstructions::$values)->toBe([]);
+        }
+    } finally {
+        MappedConstructions::$values = [];
     }
 })->with(['initial', 'deferred', 'absent']);
 
