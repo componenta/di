@@ -115,7 +115,25 @@ jobs:
           mkdir -p "$report_directory"
           cp composer.lock "$report_directory/composer.lock"
           php -v > "$report_directory/runtime.txt"
-          php -d memory_limit=4G -d opcache.enable_cli=0 vendor/bin/pest \
+          cat > "$report_directory/xdebug-filter.php" <<'PHP'
+          <?php
+          declare(strict_types=1);
+
+          (static function (): void {
+              $sourceDirectory = realpath(getcwd() . '/src');
+              if ($sourceDirectory === false) {
+                  throw new RuntimeException('Cannot locate the DI coverage source directory.');
+              }
+
+              xdebug_set_filter(
+                  XDEBUG_FILTER_CODE_COVERAGE,
+                  XDEBUG_PATH_INCLUDE,
+                  [$sourceDirectory . DIRECTORY_SEPARATOR],
+              );
+          })();
+          PHP
+          php -d memory_limit=4G -d opcache.enable_cli=0 \
+            -d "auto_prepend_file=$report_directory/xdebug-filter.php" vendor/bin/pest \
             --coverage --min=80 --path-coverage \
             --coverage-text="$report_directory/coverage.txt" --only-summary-for-coverage-text \
             --debug 2>&1 | tee "$report_directory/progress.log"
