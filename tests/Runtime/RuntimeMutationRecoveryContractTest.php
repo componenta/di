@@ -56,6 +56,8 @@ test('adding external containers preserves earlier providers and first-owner pre
     $second = new ExternalEntries(['second' => 'two', 'shared' => 'later']);
     $container->addContainer($first);
     $container->addContainer($second);
+    expect($container->get('shared'))->toBe('earlier');
+
     $container->addContainer($first);
 
     expect($container->get('first'))->toBe('one')
