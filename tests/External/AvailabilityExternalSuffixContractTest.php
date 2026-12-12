@@ -12,10 +12,12 @@ use Psr\Container\ContainerInterface;
 
 final class Product {}
 
-final readonly class Provider implements ContainerInterface
+final class Provider implements ContainerInterface
 {
+    public bool $retrieved = false;
+
     /** @param Closure():bool $owns */
-    public function __construct(private Closure $owns) {}
+    public function __construct(private readonly Closure $owns) {}
 
     public function has(string $id): bool
     {
@@ -27,6 +29,7 @@ final readonly class Provider implements ContainerInterface
         if (!$this->has($id)) {
             throw NotFoundException::forService($id);
         }
+        $this->retrieved = true;
         return null;
     }
 }
@@ -56,9 +59,11 @@ test('has inspects providers appended during its local miss in registration orde
 
     try {
         expect($di->has('preferred.product'))->toBe($owns)
+            ->and($new->retrieved)->toBeFalse()
             ->and($checks)->toBe($earlier ? ['earlier', 'local', 'new'] : ['local', 'new']);
         if ($owns) {
-            expect($di->get('preferred.product'))->toBeNull();
+            expect($di->get('preferred.product'))->toBeNull()
+                ->and($new->retrieved)->toBeTrue();
         }
     } finally {
         spl_autoload_unregister($loader);
