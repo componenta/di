@@ -42,7 +42,7 @@ final class Product
 {
     public string $value = 'ready';
 
-    public function __construct()
+    public function __construct(public string $source = 'default')
     {
         ++Trace::$products;
     }
@@ -160,7 +160,7 @@ function fixture(
         default => $holder . '::NAME',
     };
     $creation = $strategy === 'eager' ? '' : '#[\Componenta\DI\Attribute\\' . $strategy . ']';
-    $source = $make ? sprintf('#[\\%s(Product::class)]', Make::class) : '';
+    $source = $make ? sprintf("#[\\%s(Product::class, ['source' => 'make'])]", Make::class) : '';
     // Weak typing makes a valid native object argument observable even though
     // Proxy's final constructor stores only the converted class string.
     eval(sprintf(
@@ -228,12 +228,15 @@ test('late property Proxy materializes valid native arguments once per phase bef
         expect(Trace::$events)->toBe($strategy === 'eager' ? $after : $before)
             ->and($owner->ready)->toBeTrue()
             ->and(Trace::$events)->toBe($after)
+            ->and(new ReflectionClass($owner)->initializeLazyObject($owner) === $owner)->toBe($strategy !== 'Proxy')
             ->and(Trace::$constructors)->toBe($attempt)
             ->and(Trace::$arguments)->toHaveCount(2 * $attempt)
             ->and(array_all(Trace::$arguments, static fn(WeakReference $reference): bool => $reference->get() === null))->toBeTrue()
             ->and(Trace::$products)->toBe($attempt - 1)
             ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue()
             ->and($owner->product->value)->toBe('ready')
+            ->and(new ReflectionClass(Product::class)->initializeLazyObject($owner->product))->not->toBe($owner->product)
+            ->and($owner->product->source)->toBe($make ? 'make' : 'default')
             ->and(Trace::$products)->toBe($attempt);
     }
 })->with(['eager', 'Lazy', 'Proxy'])
@@ -249,7 +252,7 @@ test('Make and Proxy on a parameter evaluate the class argument once per invocat
         declare(strict_types=0);
         namespace %s;
         function %s(
-            #[\Componenta\DI\Attribute\Make(Product::class), \Componenta\DI\Attribute\Proxy(new StringableArgument(''))]
+            #[\Componenta\DI\Attribute\Make(Product::class, ['source' => 'make']), \Componenta\DI\Attribute\Proxy(new StringableArgument(''))]
             Product $product,
         ): Product {
             return $product;
@@ -272,6 +275,8 @@ test('Make and Proxy on a parameter evaluate the class argument once per invocat
             ->and(Trace::$products)->toBe($attempt - 1)
             ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($product))->toBeTrue()
             ->and($product->value)->toBe('ready')
+            ->and(new ReflectionClass(Product::class)->initializeLazyObject($product))->not->toBe($product)
+            ->and($product->source)->toBe('make')
             ->and(Trace::$products)->toBe($attempt);
     }
 })->with(['named callable' => false, 'closure' => true]);
@@ -296,7 +301,8 @@ test('constructor policies revealed by a late property Proxy argument fail befor
             expect(fn(): mixed => $container->get($fixture['class']))
                 ->toThrow(AttributeCompositionException::class, 'was already executed')
                 ->and(Trace::$events)->toBe(['loader', 'argument'])
-                ->and(Trace::$constructors)->toBe(0);
+                ->and(Trace::$constructors)->toBe(0)
+                ->and(Trace::$products)->toBe(0);
             Trace::$events = [];
         }
 
@@ -309,7 +315,13 @@ test('constructor policies revealed by a late property Proxy argument fail befor
             ->and(Trace::$constructors)->toBe(0)
             ->and(Trace::$events)->toBe($preloaded ? ['argument', 'loader'] : ['loader'])
             ->and($container->get($fixture['class']))->toBe($owner)
-            ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue();
+            ->and(Trace::$products)->toBe(0)
+            ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue()
+            ->and($owner->product->value)->toBe('ready')
+            ->and(new ReflectionClass(Product::class)->initializeLazyObject($owner->product))->not->toBe($owner->product)
+            ->and($owner->product->value)->toBe('ready')
+            ->and(Trace::$products)->toBe(1)
+            ->and(Trace::$constructors)->toBe(0);
     } finally {
         spl_autoload_unregister($autoload);
     }
@@ -342,7 +354,11 @@ test('late property Proxy argument failures keep property diagnostics and stop c
             expect($failure)->toBe($cause);
         } else {
             expect($failure->propertyClass)->toBe($fixture['class'])
-                ->and($failure->propertyName)->toBe('product');
+                ->and($failure->propertyName)->toBe('product')
+                ->and($failure->propertyType)->toBe(Product::class)
+                ->and($failure->property?->class)->toBe($fixture['class'])
+                ->and($failure->property?->name)->toBe('product')
+                ->and($failure->property?->type)->toBe(Product::class);
             if ($kind === 'native type') {
                 expect($failure->getPrevious())->toBeInstanceOf(TypeError::class);
             } else {
@@ -388,6 +404,7 @@ test('invalid active predecessors stop native arguments of skipped property prox
         ->and(Trace::$events)->toBe($discoveredByArgument ? ['loader', 'argument'] : ['loader'])
         ->and(Trace::$constructors)->toBe(0)
         ->and(Trace::$products)->toBe(0)
+        ->and(Trace::$arguments)->toHaveCount($discoveredByArgument ? 1 : 0)
         ->and(array_all(Trace::$arguments, static fn(WeakReference $reference): bool => $reference->get() === null))->toBeTrue();
 })->with(['known invalid prefix' => false, 'first proxy argument reveals invalid prefix' => true])
     ->with(['cached plans' => false, 'uncached plans' => true]);

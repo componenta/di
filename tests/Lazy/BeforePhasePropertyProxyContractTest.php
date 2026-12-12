@@ -173,9 +173,11 @@ test('property Proxy discovered by a later before handler applies in its pending
         $product = $owner->product;
         expect(Trace::$events)->toBe(['loader', 'constructor', 'property', 'setup'])
             ->and(Trace::$attributes)->toBe($attempt)
+            ->and(new ReflectionClass($owner)->initializeLazyObject($owner) === $owner)->toBe($strategy !== 'Proxy')
             ->and(Trace::$products)->toBe($attempt - 1)
             ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($product))->toBeTrue()
             ->and($product->value)->toBe('initialized')
+            ->and(new ReflectionClass(Product::class)->initializeLazyObject($product))->not->toBe($product)
             ->and($product->value)->toBe('initialized')
             ->and(Trace::$products)->toBe($attempt);
     }
@@ -218,10 +220,17 @@ test('a late Proxy retains before-phase ordering when it owns a class strategy o
 
     $owner = $container->make($fixture['class']);
     Assert::assertInstanceOf(Owner::class, $owner);
+    if ($classProxy) {
+        expect(Trace::$events)->toBe(['loader'])
+            ->and(new ReflectionClass($owner)->isUninitializedLazyObject($owner))->toBeTrue();
+    }
     expect($owner->ready)->toBeTrue()
         ->and(Trace::$events)->toBe($classProxy
             ? ['loader', 'constructor', 'setup']
             : ['custom proxy', 'loader', 'constructor']);
+    if ($classProxy) {
+        expect(new ReflectionClass($owner)->initializeLazyObject($owner))->not->toBe($owner);
+    }
 })->with(['class strategy' => true, 'custom property handler' => false])
     ->with(['late alias' => false, 'preloaded control' => true]);
 
@@ -264,8 +273,13 @@ test('ordinary property Proxy arguments retain their before-constructor material
         expect(Trace::$events)->toBe($strategy === 'eager' ? ['proxy argument', 'constructor', 'setup'] : ['proxy argument'])
             ->and($owner->ready)->toBeTrue()
             ->and(Trace::$events)->toBe(['proxy argument', 'constructor', 'setup'])
+            ->and(new ReflectionClass($owner)->initializeLazyObject($owner) === $owner)->toBe($strategy !== 'Proxy')
             ->and(Trace::$products)->toBe(0)
-            ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue();
+            ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue()
+            ->and($owner->product->value)->toBe('initialized')
+            ->and(new ReflectionClass(Product::class)->initializeLazyObject($owner->product))->not->toBe($owner->product)
+            ->and($owner->product->value)->toBe('initialized')
+            ->and(Trace::$products)->toBe(1);
     } finally {
         spl_autoload_unregister($autoload);
     }
@@ -355,16 +369,33 @@ test('pending attributes survive repeated refreshes without restoring an inactiv
     $container = $builder->build();
     expect($container->has($name))->toBeTrue()->and(Trace::$pending)->toBe([]);
 
+    $products = [];
     foreach ([1, 2] as $attempt) {
         Trace::$events = [];
         $owner = $container->make($name);
         Assert::assertInstanceOf($name, $owner);
+        if ($strategy === 'eager') {
+            expect(Trace::$events)->toBe(['first', 'pending', 'suffix', 'constructor', 'setup']);
+        } else {
+            expect(Trace::$events)->toBe(['first', 'pending', 'suffix'])
+                ->and(new ReflectionClass($owner)->isUninitializedLazyObject($owner))->toBeTrue();
+        }
         expect($owner->ready)->toBeTrue()
             ->and(Trace::$events)->toBe(['first', 'pending', 'suffix', 'constructor', 'setup'])
             ->and(Trace::$pending)->toHaveCount($attempt)
             ->and(array_all(Trace::$pending, static fn(WeakReference $reference): bool => $reference->get() === null))->toBeTrue()
+            ->and(new ReflectionClass($owner)->initializeLazyObject($owner) === $owner)->toBe($strategy !== 'Proxy')
             ->and(Trace::$products)->toBe(0)
             ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue();
+        $products[] = $owner->product;
+    }
+
+    expect($products[0])->not->toBe($products[1]);
+    foreach ($products as $index => $product) {
+        expect($product->value)->toBe('initialized')
+            ->and($product->value)->toBe('initialized')
+            ->and(new ReflectionClass(Product::class)->initializeLazyObject($product))->not->toBe($product)
+            ->and(Trace::$products)->toBe($index + 1);
     }
 })->with(['eager', 'Lazy', 'Proxy'])->with(['cached plans' => false, 'uncached plans' => true]);
 
@@ -427,8 +458,10 @@ test('multiple property Proxy discoveries preserve the active before-phase prefi
         ->and($reflection->isUninitializedLazyObject($owner->second))->toBeTrue()
         ->and($owner->product)->not->toBe($owner->second)
         ->and($owner->product->value)->toBe('initialized')
+        ->and(new ReflectionClass(Product::class)->initializeLazyObject($owner->product))->not->toBe($owner->product)
         ->and(Trace::$products)->toBe(1)
         ->and($owner->second->value)->toBe('initialized')
+        ->and($reflection->initializeLazyObject($owner->second))->not->toBe($owner->second)
         ->and(Trace::$products)->toBe(2);
 })->with(['cached plans' => false, 'uncached plans' => true])
     ->with(['late aliases' => false, 'preloaded control' => true]);
@@ -517,7 +550,12 @@ test('property Proxy discovered after completed injection is rejected before sha
         ->and(Trace::$products)->toBe($preloaded ? 0 : 1)
         ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue()
         ->and($container->get($name))->toBe($owner)
+        ->and(Trace::$events)->toBe($events)
+        ->and(Trace::$attributes)->toBe($preloaded ? 1 : 2)
+        ->and(Trace::$products)->toBe($preloaded ? 0 : 1)
+        ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue()
         ->and($owner->product->value)->toBe('initialized')
+        ->and(new ReflectionClass(Product::class)->initializeLazyObject($owner->product))->not->toBe($owner->product)
         ->and(Trace::$products)->toBe($preloaded ? 1 : 2);
 })->with(['cached plans' => false, 'uncached plans' => true])
     ->with(['late alias' => false, 'preloaded control' => true]);

@@ -268,6 +268,7 @@ test('native propertyless diagnostics identify the declared class behind a class
     NativeLazyEligibilityEvents::$events = [];
     $factory = new ProxyFactory();
     $callback = static function (object $target): never {
+        NativeLazyEligibilityEvents::$events[] = 'rejected alias callback';
         throw new LogicException('The callback for a rejected class alias must not run.');
     };
 
@@ -360,7 +361,9 @@ test('native allocation failures keep their original cause ahead of propertyless
     } catch (ResolutionException $error) {
         $previous = $error->getPrevious();
         expect($previous)->toBeInstanceOf($nativeFailure::class);
-        expect($previous?->getMessage())->toBe($nativeFailure->getMessage())
+        expect($previous === null ? null : $previous::class)->toBe($nativeFailure::class)
+            ->and($previous?->getMessage())->toBe($nativeFailure->getMessage())
+            ->and($previous?->getCode())->toBe($nativeFailure->getCode())
             ->and($error->serviceId)->toBe($class)
             ->and($calls)->toBe(0);
         return;
@@ -545,13 +548,27 @@ test('warm structural eligibility is shared across native lazy strategies withou
         gc_collect_cycles();
         expect($weak->get())->toBeNull();
 
-        $target = new ProxyFactory()->makeProxy($requested, static function (NativeLazyEligibilityPrivateGrandchild $target): NativeLazyEligibilityPrivateGrandchild {
+        $proxyFactory = new ProxyFactory();
+        $marker = new class () {
+            public int $calls = 0;
+        };
+        $weakMarker = WeakReference::create($marker);
+        $callback = static function (NativeLazyEligibilityPrivateGrandchild $target) use ($marker): NativeLazyEligibilityPrivateGrandchild {
+            ++$marker->calls;
             $backing = new NativeLazyEligibilityPrivateGrandchild();
             $backing->initialize();
             return $backing;
-        });
+        };
+        $weakCallback = WeakReference::create($callback);
+        $target = $proxyFactory->makeProxy($requested, $callback);
         expect($reflection->isUninitializedLazyObject($target))->toBeTrue()
-            ->and($target->read())->toBe('initialized');
+            ->and($marker->calls)->toBe(0)
+            ->and($target->read())->toBe('initialized')
+            ->and($marker->calls)->toBe(1);
+        unset($callback, $target, $marker);
+        gc_collect_cycles();
+        expect($weakCallback->get())->toBeNull()
+            ->and($weakMarker->get())->toBeNull();
     }
 
     foreach ([false, true, false, true] as $proxy) {

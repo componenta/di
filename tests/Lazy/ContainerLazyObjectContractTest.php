@@ -7,6 +7,7 @@ namespace Componenta\DI\Tests\Lazy\ContainerLazyObjectContract;
 use Componenta\DI\Container;
 use Componenta\DI\ProxyFactory;
 use Componenta\DI\Tests\Support\ContainerBuilder;
+use ReflectionClass;
 
 class ContainerLazyObjectTarget
 {
@@ -102,5 +103,7 @@ test('a parent-backed virtual proxy retains the requested child type', function 
 
     expect($receiver)->toBeNull()
         ->and($proxy->read())->toBe('parent backing')
-        ->and($receiver)->toBe($proxy);
+        ->and($receiver)->toBe($proxy)
+        ->and($proxy)->not->toBe($backing)
+        ->and(new ReflectionClass(ContainerLazyObjectChild::class)->initializeLazyObject($proxy))->toBe($backing);
 })->with(['container' => true, 'native adapter' => false]);
