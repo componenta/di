@@ -82,6 +82,10 @@ test('a failed delegator invocation can recover with its resolved owner and late
     } else {
         expect($caught)->toBeInstanceOf(DelegatorException::class)
             ->and($caught?->getPrevious())->toBe($failure);
+        if (!$caught instanceof DelegatorException) {
+            throw new LogicException('Expected the delegated failure.');
+        }
+        expect($caught->entryId)->toBe('product');
     }
     $recovered = $container->get('product');
     if (!$recovered instanceof Product || !$recovered->owner instanceof RetryDecorator) {
@@ -183,9 +187,12 @@ test('a supplied delegator resolver handles deferred ids while native callables 
 });
 
 test('retrying delegator selection keeps only its configured dependency', function (): void {
-    $resolver = new class () implements CallableExecutorInterface {
+    $failure = new LogicException('The first decorator selection failed.');
+    $resolver = new class ($failure) implements CallableExecutorInterface {
         public Container $container;
         private bool $first = true;
+
+        public function __construct(private readonly LogicException $failure) {}
 
         public function call(mixed $callable, array $params = []): never
         {
@@ -200,7 +207,7 @@ test('retrying delegator selection keeps only its configured dependency', functi
             if ($this->first) {
                 $this->first = false;
                 $this->container->get('catalog.draft');
-                throw new LogicException('The first decorator selection failed.');
+                throw $this->failure;
             }
 
             return function (Product $entry): Product {
@@ -221,7 +228,13 @@ test('retrying delegator selection keeps only its configured dependency', functi
     $resolver->container = $container;
     $container->delegator('catalog.product', 'catalog.decorator');
 
-    expect(fn() => $container->get('catalog.product'))->toThrow(DelegatorException::class);
+    try {
+        $container->get('catalog.product');
+        throw new LogicException('Expected the first decorator selection to fail.');
+    } catch (DelegatorException $error) {
+        expect($error->entryId)->toBe('catalog.product')
+            ->and($error->getPrevious())->toBe($failure);
+    }
     $product = $container->get('catalog.product');
     expect($product)->toEqual(new Product('base:ready'));
 
