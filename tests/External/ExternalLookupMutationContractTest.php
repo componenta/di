@@ -195,6 +195,7 @@ test('a factory does not share a fallback based on an ownership check before ano
 
     expect($first)->toEqual(new Product('local'))
         ->and($checks)->toBe(1);
+    expect($di->get('feature'))->toBe('enabled');
     $current = $di->get('consumer');
     expect($current)->toEqual(new Product($readsRegistry ? 'external' : 'local'))
         ->and($checks)->toBe($readsRegistry ? 2 : 1)
