@@ -94,6 +94,9 @@ test('variadic validation owns all argument slots before an autoloader can chang
             $cells = [$first, $middle, $last];
             $values = [4 => &$cells[0], 9 => &$cells[1], 'named' => &$cells[2]];
             $extension->values = $values;
+            $provided = str_starts_with($route, 'extension')
+                ? [static fn(): string => 'explicit fallback']
+                : $values;
             $loads = 0;
             $loader = static function (string $class) use ($requested, $mutated, &$cells, &$loads): void {
                 if ($class === $requested) {
@@ -112,7 +115,7 @@ test('variadic validation owns all argument slots before an autoloader can chang
                     expect($nativeResult)->toBe([0 => 'first', 1 => 'middle', 'named' => 'last'])
                         ->and($native->calls)->toBe(1);
                 } elseif ($single) {
-                    $result = $parameters->resolveParameter($target, new ParameterResolutionContext(provided: ['values' => $values]));
+                    $result = $parameters->resolveParameter($target, new ParameterResolutionContext(provided: ['values' => $provided]));
                     $expected = [0, [4 => $first, 9 => $middle, 'named' => $last]];
                     expect($result)->toBe($expected);
                     // Later changes to the caller's slots cannot replace accepted arguments.
@@ -122,7 +125,7 @@ test('variadic validation owns all argument slots before an autoloader can chang
                     expect($result)->toBe($expected)
                         ->and($receiver->calls)->toBe(0);
                 } else {
-                    expect($container->call([$receiver, 'consume'], ['values' => $values]))->toBe($nativeResult)
+                    expect($container->call([$receiver, 'consume'], ['values' => $provided]))->toBe($nativeResult)
                         ->and($receiver->calls)->toBe($attempt);
                 }
                 expect($loads)->toBe(1)
