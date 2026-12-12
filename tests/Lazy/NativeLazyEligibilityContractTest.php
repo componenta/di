@@ -549,7 +549,12 @@ test('warm structural eligibility is shared across native lazy strategies withou
         expect($weak->get())->toBeNull();
 
         $proxyFactory = new ProxyFactory();
-        $callback = static function (NativeLazyEligibilityPrivateGrandchild $target): NativeLazyEligibilityPrivateGrandchild {
+        $marker = new class () {
+            public int $calls = 0;
+        };
+        $weakMarker = WeakReference::create($marker);
+        $callback = static function (NativeLazyEligibilityPrivateGrandchild $target) use ($marker): NativeLazyEligibilityPrivateGrandchild {
+            ++$marker->calls;
             $backing = new NativeLazyEligibilityPrivateGrandchild();
             $backing->initialize();
             return $backing;
@@ -557,10 +562,13 @@ test('warm structural eligibility is shared across native lazy strategies withou
         $weakCallback = WeakReference::create($callback);
         $target = $proxyFactory->makeProxy($requested, $callback);
         expect($reflection->isUninitializedLazyObject($target))->toBeTrue()
-            ->and($target->read())->toBe('initialized');
-        unset($callback, $target);
+            ->and($marker->calls)->toBe(0)
+            ->and($target->read())->toBe('initialized')
+            ->and($marker->calls)->toBe(1);
+        unset($callback, $target, $marker);
         gc_collect_cycles();
-        expect($weakCallback->get())->toBeNull();
+        expect($weakCallback->get())->toBeNull()
+            ->and($weakMarker->get())->toBeNull();
     }
 
     foreach ([false, true, false, true] as $proxy) {
