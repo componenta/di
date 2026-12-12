@@ -308,9 +308,10 @@ test('bootstrap rechecks an alias revealed while proving a later parameter', fun
     $query = nextAlias();
     $type = $query . 'Trigger';
     $label = new LabelResolver($query);
-    $observe = static function (Container $di) use ($registered, $label, $type): ParameterResolverInterface {
-        $di->get(Product::class);
-        $di->get(Trigger::class);
+    $reads = [];
+    $observe = static function (Container $di) use ($registered, $label, $type, &$reads): ParameterResolverInterface {
+        $reads[] = fixtureInstance($di->get(Product::class), Product::class)->label;
+        $reads[] = fixtureInstance($di->get(Trigger::class), Trigger::class)->probe;
         return $registered ? new OptionalTypeResolver($type, 'probe') : $label;
     };
     $loader = static function (string $class) use ($query, $type): void {
@@ -325,6 +326,9 @@ test('bootstrap rechecks an alias revealed while proving a later parameter', fun
                 ? [1000 => $label, 900 => $observe]
                 : [1000 => $observe, 900 => new OptionalTypeResolver($type, 'probe')],
         ]))->toThrow(InvalidConfigurationException::class, LabelResolver::class);
+        expect($reads)->toBe(['default', 'ready'])
+            ->and(class_exists($query, false))->toBeTrue()
+            ->and(is_a($query, Label::class, true))->toBeTrue();
     } finally {
         spl_autoload_unregister($loader);
     }

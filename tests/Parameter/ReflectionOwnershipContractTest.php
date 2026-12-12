@@ -327,6 +327,9 @@ test('a named plan owns its declaration and publishes detached native reflectors
     }
     new ReflectionMethod(ReflectionClass::class, '__construct')->invoke($usageTarget, Unrelated::class);
 
+    expect($plan->target->getName())->toBe(Requested::class)
+        ->and($plan->usages[0]->target->getName())->toBe(Requested::class);
+
     $cached = $builder->build(classReflector(Requested::class));
     expect($cached->target->getName())->toBe(Requested::class)
         ->and($cached->usages[0]->target->getName())->toBe(Requested::class);
@@ -336,14 +339,23 @@ test('a cached method plan can reconstruct a native property hook', function ():
     $hook = new ReflectionProperty(HookTarget::class, 'value')->getHook(PropertyHookType::Get)
         ?? throw new LogicException('Expected a reflected getter.');
     $builder = new AttributePlanBuilder(new AttributeDefinitionRegistry());
-    $target = $builder->build($hook)->target;
+    $plan = $builder->build($hook);
+    $target = $plan->target;
     if (!$target instanceof ReflectionMethod) {
         throw new LogicException('Expected a method target.');
     }
 
     $target->__construct(HookTarget::class, 'method');
 
-    expect($builder->build($hook)->target->getName())->toBe('$value::get');
+    $retained = $plan->target;
+    \PHPUnit\Framework\Assert::assertInstanceOf(ReflectionMethod::class, $retained);
+    expect($retained->getName())->toBe('$value::get')
+        ->and($retained->getDeclaringClass()->getName())->toBe(HookTarget::class);
+
+    $rebuilt = $builder->build($hook)->target;
+    \PHPUnit\Framework\Assert::assertInstanceOf(ReflectionMethod::class, $rebuilt);
+    expect($rebuilt->getName())->toBe('$value::get')
+        ->and($rebuilt->getDeclaringClass()->getName())->toBe(HookTarget::class);
 });
 
 test('attribute plans require a property declaration', function (): void {
