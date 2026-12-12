@@ -505,10 +505,16 @@ test('a failed registration releases its ownership probe before retry', function
     $container->addContainer($existing);
     $warm = $container->get('entry');
     $candidate = new OwnershipContainer(['candidate.entry' => 'registered']);
-    $state->failure = new LogicException('Ownership inspection failed.');
+    $failure = new LogicException('Ownership inspection failed.');
+    $state->failure = $failure;
 
-    expect(fn() => $container->addContainer($candidate))->toThrow(InvalidConfigurationException::class)
-        ->and($container->has('candidate.entry'))->toBeFalse();
+    try {
+        $container->addContainer($candidate);
+        throw new LogicException('Expected registration to fail.');
+    } catch (InvalidConfigurationException $exception) {
+        expect($exception->getPrevious())->toBe($failure);
+    }
+    expect($container->has('candidate.entry'))->toBeFalse();
     $state->failure = null;
 
     expect($container->get('owner'))->toBe($remote);
