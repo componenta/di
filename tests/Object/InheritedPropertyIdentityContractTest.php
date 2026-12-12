@@ -7,6 +7,7 @@ namespace Componenta\DI\Tests\Object\InheritedPropertyIdentityContract;
 use Componenta\DI\Attribute\EntryId;
 use Componenta\DI\Tests\Support\ContainerBuilder;
 use LogicException;
+use ReflectionClass;
 use stdClass;
 
 class DiContractPropertyOwner
@@ -91,7 +92,8 @@ test('inherited property injection keeps owner and property name boundaries dist
         if (!$entry instanceof DiContractPropertyOwnerChild && !$entry instanceof ValueDiContractPropertyParent) {
             throw new LogicException('Expected the inherited-property owner.');
         }
-        expect($entry->parentValue())->toBe($parent)
+        expect($entry::class)->toBe(new ReflectionClass($class)->getName())
+            ->and($entry->parentValue())->toBe($parent)
             ->and($entry->childValue())->toBe($child);
     }
 })->with([
