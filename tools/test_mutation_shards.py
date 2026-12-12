@@ -69,9 +69,16 @@ class MutationShardTest(unittest.TestCase):
 
         self.assertEqual(self.verify(report), Counter(worker_failure=1, timeout=1))
 
-        report['complete'] = True
-        with self.assertRaisesRegex(ValueError, 'completion'):
-            self.verify(report)
+        for changes, reason in (
+            ({'complete': True}, 'completion'),
+            ({'worker_failures': ['other']}, 'worker failures'),
+            ({'score_without_timeouts': 50}, 'confirmed score'),
+            ({'pest_score': 100}, 'Pest score'),
+            ({'pest_score': 0}, 'Pest score'),
+        ):
+            with self.subTest(changes=changes):
+                with self.assertRaisesRegex(ValueError, reason):
+                    self.verify({**report, **changes})
 
     def test_requires_a_completed_test_run_for_a_recovered_worker(self):
         report = copy.deepcopy(self.report)
