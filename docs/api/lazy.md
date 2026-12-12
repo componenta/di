@@ -8,7 +8,7 @@ All interfaces below belong to `Componenta\DI`. The package requires PHP 8.5.13+
 | `VirtualProxyFactoryInterface` | `makeProxy(string $class, callable $factory): object` | Create a virtual proxy whose factory receives the proxy and returns its backing object when needed. |
 | `ProxyFactoryInterface` | Extends both interfaces | A factory supporting both lazy creation strategies. |
 | `ProxyFactory` | `makeLazy()`, `makeProxy()` | Default implementation using `ReflectionClass::newLazyGhost()` and `newLazyProxy()`. |
-| `LazyServiceFactoryInterface` | `lazy(ContainerInterface $container, ProxyFactoryInterface $proxyFactory, array $context = []): object` | Allows a custom factory entry to construct and own its lazy wrapper. |
+| `LazyServiceFactoryInterface` | `lazy(ContainerValue $container, ProxyFactoryInterface $proxyFactory, array $context = []): object` | Allows a custom factory entry to construct and own its lazy wrapper. |
 
 The following examples use `Catalog` from the [guide](../guide/lazy-objects.md).
 
@@ -36,14 +36,14 @@ A registered factory object implementing `LazyServiceFactoryInterface` may be no
 
 ```php
 use Componenta\Config\ConfigProvider;
+use Componenta\Config\ContainerValue;
 use Componenta\DI\LazyServiceFactoryInterface;
 use Componenta\DI\ProxyFactoryInterface;
-use Psr\Container\ContainerInterface;
 
 final class CatalogFactory implements LazyServiceFactoryInterface
 {
     public function lazy(
-        ContainerInterface $container,
+        ContainerValue $container,
         ProxyFactoryInterface $proxyFactory,
         array $context = [],
     ): object {
