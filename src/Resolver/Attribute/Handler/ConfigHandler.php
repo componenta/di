@@ -15,6 +15,7 @@ use Componenta\DI\Resolver\Entry\ObjectCreationContext;
 use Componenta\DI\Resolver\Parameter\ParameterAttributeValue;
 use Componenta\DI\Resolver\Parameter\ParameterResolutionContext;
 use Componenta\DI\Resolver\Target\ParameterTarget;
+use Componenta\Stdlib\DefaultValue;
 use LogicException;
 use Psr\Container\ContainerExceptionInterface;
 use Psr\Container\ContainerInterface;
@@ -79,6 +80,10 @@ final class ConfigHandler implements AttributeHandlerInterface, ParameterAttribu
             throw new LogicException(sprintf('Container entry %s must be %s.', Config::class, Config::class));
         }
 
-        return $config->get($attribute->path ?? $fallbackName, $attribute->default);
+        $path = $attribute->path ?? $fallbackName;
+
+        return $attribute->default === DefaultValue::None
+            ? $config->get($path)
+            : $config->get($path, $attribute->default);
     }
 }

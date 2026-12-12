@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Componenta\DI\Resolver\Entry\SetUp;
 
 use Componenta\Config\Config;
-use Componenta\Config\DefaultValue;
 use Componenta\Config\Environment;
 use Componenta\DI\Attribute\Env;
 use Componenta\DI\Exception\ResolutionException;
+use Componenta\Stdlib\DefaultValue;
 use Psr\Container\ContainerInterface;
 use ReflectionNamedType;
 use ReflectionParameter;

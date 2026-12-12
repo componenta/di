@@ -8,6 +8,7 @@ use Componenta\Config\Config;
 use Componenta\DI\Attribute\Config as ConfigAttribute;
 use Componenta\DI\Exception\ExceptionInterface;
 use Componenta\DI\Exception\ResolutionException;
+use Componenta\Stdlib\DefaultValue;
 use Psr\Container\ContainerInterface;
 use ReflectionParameter;
 use Throwable;
@@ -34,7 +35,11 @@ final readonly class ConfigUnwrapper implements SetUpValueUnwrapperInterface
                 throw new \LogicException(sprintf('Container entry %s must be %s.', Config::class, Config::class));
             }
 
-            return $config->get($value->path ?? $key, $value->default);
+            $path = $value->path ?? $key;
+
+            return $value->default === DefaultValue::None
+                ? $config->get($path)
+                : $config->get($path, $value->default);
         } catch (ExceptionInterface $e) {
             throw $e;
         } catch (Throwable $e) {

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Componenta\DI\Resolver\Attribute\Handler;
 
 use Componenta\Config\Config;
-use Componenta\Config\DefaultValue;
 use Componenta\Config\Environment;
 use Componenta\DI\Attribute\Composition\AttributePlan;
 use Componenta\DI\Attribute\Env;
@@ -17,6 +16,7 @@ use Componenta\DI\Resolver\Entry\ObjectCreationContext;
 use Componenta\DI\Resolver\Parameter\ParameterAttributeValue;
 use Componenta\DI\Resolver\Parameter\ParameterResolutionContext;
 use Componenta\DI\Resolver\Target\ParameterTarget;
+use Componenta\Stdlib\DefaultValue;
 use LogicException;
 use Psr\Container\ContainerExceptionInterface;
 use Psr\Container\ContainerInterface;

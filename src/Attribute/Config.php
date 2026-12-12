@@ -6,8 +6,8 @@ namespace Componenta\DI\Attribute;
 
 use Attribute;
 use Componenta\Config\ConfigPath;
-use Componenta\Config\DefaultValue;
 use Componenta\DI\Resolver\Parameter\ParameterSourceAttributeInterface;
+use Componenta\Stdlib\DefaultValue;
 
 /** Provides a value from application configuration. */
 #[Attribute(Attribute::TARGET_PARAMETER | Attribute::TARGET_PROPERTY)]

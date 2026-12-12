@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Componenta\DI\Attribute;
 
-use Componenta\Config\DefaultValue;
 use Componenta\DI\Resolver\Parameter\Request\CastableInterface;
 use Componenta\DI\Resolver\Parameter\Request\ExtractorInterface;
+use Componenta\Stdlib\DefaultValue;
 use Psr\Http\Message\ServerRequestInterface;
 
 #[\Attribute(\Attribute::TARGET_PARAMETER)]
