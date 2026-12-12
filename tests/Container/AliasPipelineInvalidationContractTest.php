@@ -117,6 +117,8 @@ test('retargeted aliases stop depending on their previous source for invalidatio
     $container->alias('first', 'new');
     $first = $container->get('first');
     $child = $container->get('child');
+    expect($first)->toEqual(new Entry('new:first'))
+        ->and($child)->toEqual(new Entry('new:child'));
 
     $container->set('old', new Entry('replacement'));
 
