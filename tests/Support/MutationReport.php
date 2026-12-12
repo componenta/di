@@ -123,6 +123,10 @@ final readonly class MutationReport implements FinishMutationSuiteSubscriber
                 : null,
             'outcomes' => $outcomes,
         ];
+        $workerDirectory = $this->workers?->reportDirectory();
+        if ($workerDirectory !== null) {
+            $report['worker_diagnostics_directory'] = Path::makeRelative($workerDirectory, $root);
+        }
         if ($workerFailures !== []) {
             $report['worker_failures'] = $workerFailures;
             $report['worker_failure_details'] = $workerFailureDetails;
