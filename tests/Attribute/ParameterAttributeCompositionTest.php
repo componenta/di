@@ -65,7 +65,7 @@ abstract class RequestSourceFixtures extends TestCase
     {
         $request = self::createStub(ServerRequestInterface::class);
         $failure = new LogicException('Conflicting request sources must fail before reading the request.');
-        foreach (['getQueryParams', 'hasHeader'] as $method) {
+        foreach (['getQueryParams', 'hasHeader', 'getHeaderLine'] as $method) {
             $request->method($method)->willReturnCallback(static function () use (&$reads, $method, $failure): never {
                 $reads[] = $method;
                 throw $failure;
