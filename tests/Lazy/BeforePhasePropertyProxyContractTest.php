@@ -227,6 +227,9 @@ test('a late Proxy retains before-phase ordering when it owns a class strategy o
         ->and(Trace::$events)->toBe($classProxy
             ? ['loader', 'constructor', 'setup']
             : ['custom proxy', 'loader', 'constructor']);
+    if ($classProxy) {
+        expect(new ReflectionClass($owner)->initializeLazyObject($owner))->not->toBe($owner);
+    }
 })->with(['class strategy' => true, 'custom property handler' => false])
     ->with(['late alias' => false, 'preloaded control' => true]);
 
@@ -369,7 +372,9 @@ test('pending attributes survive repeated refreshes without restoring an inactiv
         Trace::$events = [];
         $owner = $container->make($name);
         Assert::assertInstanceOf($name, $owner);
-        if ($strategy !== 'eager') {
+        if ($strategy === 'eager') {
+            expect(Trace::$events)->toBe(['first', 'pending', 'suffix', 'constructor', 'setup']);
+        } else {
             expect(Trace::$events)->toBe(['first', 'pending', 'suffix'])
                 ->and(new ReflectionClass($owner)->isUninitializedLazyObject($owner))->toBeTrue();
         }
