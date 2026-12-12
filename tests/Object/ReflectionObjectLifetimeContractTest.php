@@ -105,7 +105,9 @@ test('post-construction handlers keep the selected declaration when the caller r
         return ['payload' => $payload];
     });
 
+    \PHPUnit\Framework\Assert::assertInstanceOf(ReflectionLifetimeTarget::class, $entry);
     expect($entry)->toEqual(new ReflectionLifetimeTarget($payload))
+        ->and($entry->payload)->toBe($payload)
         ->and($handler->properties)->toBe([['payload', 'first'], ['payload']]);
 });
 
