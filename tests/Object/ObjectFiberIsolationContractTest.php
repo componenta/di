@@ -104,7 +104,9 @@ test('interleaved object handlers isolate their state and release a cancelled cr
     if (!$result instanceof Product) {
         throw new LogicException('Expected the completed independent creation.');
     }
-    expect($result->payload->label)->toBe('second');
+    expect($result->payload->label)->toBe('second')
+        ->and($handler->references['second'][2]->get())->toBe($result)
+        ->and($handler->references['second'][3]->get())->toBe($result->payload);
 
     unset($second, $result);
     gc_collect_cycles();
