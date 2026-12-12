@@ -296,7 +296,8 @@ test('constructor policies revealed by a late property Proxy argument fail befor
             expect(fn(): mixed => $container->get($fixture['class']))
                 ->toThrow(AttributeCompositionException::class, 'was already executed')
                 ->and(Trace::$events)->toBe(['loader', 'argument'])
-                ->and(Trace::$constructors)->toBe(0);
+                ->and(Trace::$constructors)->toBe(0)
+                ->and(Trace::$products)->toBe(0);
             Trace::$events = [];
         }
 
@@ -309,7 +310,12 @@ test('constructor policies revealed by a late property Proxy argument fail befor
             ->and(Trace::$constructors)->toBe(0)
             ->and(Trace::$events)->toBe($preloaded ? ['argument', 'loader'] : ['loader'])
             ->and($container->get($fixture['class']))->toBe($owner)
-            ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue();
+            ->and(Trace::$products)->toBe(0)
+            ->and(new ReflectionClass(Product::class)->isUninitializedLazyObject($owner->product))->toBeTrue()
+            ->and($owner->product->value)->toBe('ready')
+            ->and($owner->product->value)->toBe('ready')
+            ->and(Trace::$products)->toBe(1)
+            ->and(Trace::$constructors)->toBe(0);
     } finally {
         spl_autoload_unregister($autoload);
     }
