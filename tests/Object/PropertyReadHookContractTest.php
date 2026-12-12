@@ -88,10 +88,14 @@ final class PlainUninitialized implements Product
 final class PendingValue
 {
     public string $written = '';
+    public int $reads = 0;
 
     #[EntryId('source'), ReadExisting]
     public string $value {
-        get => throw new LogicException('A pending value must take precedence over the getter.');
+        get {
+            ++$this->reads;
+            throw new LogicException('A pending value must take precedence over the getter.');
+        }
         set {
             $this->written = $value;
         }
@@ -198,6 +202,8 @@ test('uninitialized backing does not suppress getter errors and a subsequent cre
 test('pending property values bypass getters and virtual write-only reads remain rejected', function (bool $uncached): void {
     $container = builder($uncached)->addService('source', 'pending')->build();
 
-    expect(fixtureInstance($container->make(PendingValue::class), PendingValue::class)->written)->toBe('PENDING')
+    $pending = fixtureInstance($container->make(PendingValue::class), PendingValue::class);
+    expect($pending->written)->toBe('PENDING')
+        ->and($pending->reads)->toBe(0)
         ->and(fn() => $container->make(WriteOnly::class))->toThrow(ResolutionException::class, 'write-only virtual properties');
 })->with(['cached' => false, 'uncached' => true]);
