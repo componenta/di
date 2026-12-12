@@ -16,9 +16,11 @@ use PHPUnit\Framework\Assert;
 
 #[SetUp('configure', [
     'port' => new Env('PORT'),
-    'runtimePort' => new EnvironmentEntry('PORT'),
+    'runtimePort' => new EnvironmentEntry('RUNTIME_PORT'),
     'debug' => new Env('DEBUG'),
-    'runtimeDebug' => new EnvironmentEntry('DEBUG'),
+    'runtimeDebug' => new EnvironmentEntry('RUNTIME_DEBUG'),
+    'sameKeyPort' => new EnvironmentEntry('PORT'),
+    'sameKeyDebug' => new EnvironmentEntry('DEBUG'),
 ])]
 final class SetUpEnvironmentTarget
 {
@@ -26,17 +28,23 @@ final class SetUpEnvironmentTarget
     public int $runtimePort = 0;
     public bool $debug;
     public bool $runtimeDebug;
+    public int $sameKeyPort;
+    public bool $sameKeyDebug;
 
     public function configure(
         int $port,
         int $runtimePort,
         bool $debug,
         bool $runtimeDebug,
+        int $sameKeyPort,
+        bool $sameKeyDebug,
     ): void {
         $this->port = $port;
         $this->runtimePort = $runtimePort;
         $this->debug = $debug;
         $this->runtimeDebug = $runtimeDebug;
+        $this->sameKeyPort = $sameKeyPort;
+        $this->sameKeyDebug = $sameKeyDebug;
     }
 }
 
@@ -45,10 +53,16 @@ test('SetUp resolves typed environment descriptors through the public runtime fa
     string $debug,
     int $expectedPort,
     bool $expectedDebug,
+    string $runtimePort,
+    string $runtimeDebug,
+    int $expectedRuntimePort,
+    bool $expectedRuntimeDebug,
 ): void {
     $environment = new Environment([
         'PORT' => $port,
         'DEBUG' => $debug,
+        'RUNTIME_PORT' => $runtimePort,
+        'RUNTIME_DEBUG' => $runtimeDebug,
     ]);
     $config = new Config([], $environment);
     $container = (new ContainerFactory())->create(
@@ -64,12 +78,14 @@ test('SetUp resolves typed environment descriptors through the public runtime fa
     Assert::assertInstanceOf(SetUpEnvironmentTarget::class, $entry);
 
     expect($entry->port)->toBe($expectedPort)
-        ->and($entry->runtimePort)->toBe($expectedPort)
+        ->and($entry->runtimePort)->toBe($expectedRuntimePort)
         ->and($entry->debug)->toBe($expectedDebug)
-        ->and($entry->runtimeDebug)->toBe($expectedDebug)
+        ->and($entry->runtimeDebug)->toBe($expectedRuntimeDebug)
+        ->and($entry->sameKeyPort)->toBe($expectedPort)
+        ->and($entry->sameKeyDebug)->toBe($expectedDebug)
         ->and($container->get(Config::class))->toBe($config)
         ->and($container->get(Environment::class))->toBe($environment);
 })->with([
-    'enabled' => ['9001', 'yes', 9001, true],
-    'disabled' => ['9090', 'no', 9090, false],
+    'enabled' => ['9001', 'yes', 9001, true, '9090', 'no', 9090, false],
+    'disabled' => ['9090', 'no', 9090, false, '9001', 'yes', 9001, true],
 ]);

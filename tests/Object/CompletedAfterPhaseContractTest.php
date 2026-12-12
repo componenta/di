@@ -155,18 +155,21 @@ test('handlerless after phases accept unchanged metadata on every object target'
         ->assemble()[1]->objects;
     Assert::assertInstanceOf(ObjectPipeline::class, $pipeline);
 
+    $previous = null;
     for ($attempt = 0; $attempt < 2; ++$attempt) {
-        $entry = $pipeline->create(RegisteredMetadataProduct::class, configure: static function (object $entry): void {
+        $entry = $pipeline->create(RegisteredMetadataProduct::class, configure: static function (object $entry) use ($attempt): void {
             if (!$entry instanceof RegisteredMetadataProduct) {
                 throw new \LogicException('Expected the registered metadata fixture.');
             }
-            $entry->value = 'configured';
+            $entry->value = 'configured-' . $attempt;
         });
         if (!$entry instanceof RegisteredMetadataProduct) {
             throw new \LogicException('Expected the configured metadata fixture.');
         }
 
-        expect($entry->value)->toBe('configured');
+        expect($entry->value)->toBe('configured-' . $attempt)
+            ->and($entry === $previous)->toBeFalse();
+        $previous = $entry;
     }
 })->with(['cached' => false, 'non-memoized' => true]);
 
@@ -203,9 +206,15 @@ test('handlerless after phases reject additional metadata revealed by configurat
         ->addAttributeDefinition(new AttributeDefinition(AdditionalMetadata::class))
         ->assemble()[1]->objects;
 
-    expect(fn() => $pipeline->create($class, configure: static function () use ($fullAlias): void {
+    $calls = 0;
+    $configure = static function () use ($fullAlias, &$calls): void {
+        ++$calls;
         class_alias(AdditionalMetadata::class, $fullAlias);
-    }))->toThrow(AttributeCompositionException::class, 'AfterInstantiation completed')
+    };
+    expect(fn() => $pipeline->create($class, configure: $configure))
+        ->toThrow(AttributeCompositionException::class, 'AfterInstantiation completed')
+        ->and($calls)->toBe(1)
+        ->and(class_exists($fullAlias, false))->toBeTrue()
         ->and($pipeline->create($class))->toBeInstanceOf($class);
 })->with(['class', 'property', 'method'])
     ->with(['cached' => false, 'non-memoized' => true]);

@@ -175,20 +175,27 @@ test('only the creation fiber can materialize deferred parameters while its hand
     [, $runtime] = new ContainerBuilder()
         ->addAttributeDefinition(new AttributeDefinition(CreationContextExtension::class, $handler, phase: AttributePhase::BeforeInstantiation))
         ->assemble();
+    $executions = [];
+    $source = static function () use (&$executions): array {
+        $executions[] = Fiber::getCurrent();
+        return ['value' => Fiber::getCurrent() === null ? 3 : 7];
+    };
     $fiber = new Fiber(static fn(): object => $runtime->objects->create(
         CreationContextProduct::class,
-        resolveParameters: static fn(): array => ['value' => Fiber::getCurrent() === null ? 3 : 7],
+        resolveParameters: $source,
     ));
     expect($fiber->start())->toBe('before');
     $context = $retained->observed ?? throw new LogicException('Expected an active context.');
 
     try {
-        expect(static fn(): array => $context->parameters)->toThrow(LogicException::class, 'execution');
+        expect(static fn(): array => $context->parameters)->toThrow(LogicException::class, 'execution')
+            ->and($executions)->toBe([]);
     } finally {
         $fiber->resume();
     }
 
-    expect($fiber->getReturn())->toEqual(new CreationContextProduct(7));
+    expect($fiber->getReturn())->toEqual(new CreationContextProduct(7))
+        ->and($executions)->toBe([$fiber]);
 });
 
 test('a retained context cannot redispatch lifecycle handlers for a completed phase', function (): void {
@@ -211,9 +218,12 @@ test('a retained context cannot redispatch lifecycle handlers for a completed ph
 });
 
 test('editing a copy of handler parameters with reference-valued slots cannot change the constructor arguments', function (): void {
-    $handler = new CreationContextObserver(static function (ObjectCreationContext $context): void {
+    $values = [];
+    $handler = new CreationContextObserver(static function (ObjectCreationContext $context) use (&$values): void {
         $copy = $context->parameters;
+        $values[] = $copy['value'];
         $copy['value'] = 11;
+        $values[] = $copy['value'];
     });
     $container = new ContainerBuilder()
         ->addAttributeDefinition(new AttributeDefinition(CreationContextExtension::class, $handler, phase: AttributePhase::BeforeInstantiation))
@@ -221,6 +231,7 @@ test('editing a copy of handler parameters with reference-valued slots cannot ch
     $value = 7;
 
     expect($container->make(CreationContextProduct::class, ['value' => &$value]))->toEqual(new CreationContextProduct(7))
+        ->and($values)->toBe([7, 11])
         ->and($value)->toBe(7);
 });
 

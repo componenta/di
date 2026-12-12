@@ -160,8 +160,13 @@ it('does not share an object when a constructor or lifecycle hook loads a policy
 
     expect(fn() => $container->get($class))->toThrow(AttributeCompositionException::class, $class)
         ->and(ConstructionState::$constructors)->toBe(1);
-    expect(fixtureInstance($container->get($class), $class)->state)->toBe('default')
-        ->and(fixtureInstance($container->make($class), $class)->state)->toBe('default')
+    $shared = fixtureInstance($container->get($class), $class);
+    expect($shared->state)->toBe('default');
+    $fresh = fixtureInstance($container->make($class), $class);
+    expect($shared->state)->toBe('default')
+        ->and($fresh->state)->toBe('default')
+        ->and($fresh === $shared)->toBeFalse()
+        ->and($container->get($class))->toBe($shared)
         ->and(ConstructionState::$constructors)->toBe(1);
 })->with(['constructor' => false, 'lifecycle hook' => true]);
 

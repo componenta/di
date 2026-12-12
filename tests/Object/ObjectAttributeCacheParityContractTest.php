@@ -167,11 +167,13 @@ test('cached and uncached object plans preserve native arguments across traits i
                 if (!$entry instanceof ParentFixture) {
                     throw new LogicException('Expected the created object parity fixture.');
                 }
-                expect($entry->parentState())->toBe('parent');
+                $expectedClass = $class === $alias ? FirstFixture::class : $class;
+                expect($entry::class)->toBe($expectedClass)
+                    ->and($entry->parentState())->toBe('parent');
                 if ($entry instanceof FirstFixture) {
                     expect($entry->childState())->toBe('child');
                 }
-                $expectedMembers = $entry instanceof FirstFixture ? [
+                $expectedMembers = $expectedClass === FirstFixture::class ? [
                     [FirstFixture::class, FirstFixture::class],
                     [FirstFixture::class, 'sameName'],
                     [FirstFixture::class, 'traitProperty'],

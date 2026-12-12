@@ -189,7 +189,7 @@ test('required SetUp descriptors reject absent values before invoking the method
 
     $configured = (new ContainerBuilder(new Config(
         ['required' => ['ratio' => 1.25]],
-        new Environment(['REQUIRED_RATIO' => '1.25']),
+        new Environment(['REQUIRED_RATIO' => '2.5']),
     )))
         ->addService(RequiredSetUpDescriptorCalls::class, $calls)
         ->build();
@@ -197,7 +197,8 @@ test('required SetUp descriptors reject absent values before invoking the method
     if (!$entry instanceof RequiredSetUpDescriptorTarget) {
         throw new \RuntimeException('Expected a configured SetUp descriptor target.');
     }
-    expect($entry->ratio)->toBe(1.25)
+    expect($entry::class)->toBe($class)
+        ->and($entry->ratio)->toBe($environment ? 2.5 : 1.25)
         ->and($calls->count)->toBe(1)
         ->and($configured->get($class))->toBe($entry);
 })->with(['Config' => false, 'Env' => true]);

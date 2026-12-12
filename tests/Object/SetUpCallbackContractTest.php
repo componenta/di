@@ -520,6 +520,7 @@ final readonly class FailingHook extends SetUp
     public function __construct()
     {
         parent::__construct(static function (object $instance): void {
+            FailureLog::$entries[] = \WeakReference::create($instance);
             ++FailureLog::$attempts;
             if (FailureLog::$attempts === 1) {
                 throw FailureLog::$cause;
@@ -532,12 +533,21 @@ final class FailureLog
 {
     public static int $attempts = 0;
     public static \DomainException $cause;
+    /** @var list<\WeakReference<object>> */
+    public static array $entries = [];
+
+    /** @return list<object|null> */
+    public static function products(): array
+    {
+        return array_map(static fn(\WeakReference $entry): ?object => $entry->get(), self::$entries);
+    }
 }
 
 #[FailingHook]
 final class RetriedTarget {}
 
 test('a failed setup callback preserves its cause and is not published as a shared service', function (): void {
+    FailureLog::$entries = [];
     FailureLog::$attempts = 0;
     FailureLog::$cause = new \DomainException('Setup failed.');
     $container = (new ContainerBuilder())->build();
@@ -552,7 +562,10 @@ test('a failed setup callback preserves its cause and is not published as a shar
     $entry = $container->get(RetriedTarget::class);
     expect($entry)->toBeInstanceOf(RetriedTarget::class)
         ->and($container->get(RetriedTarget::class))->toBe($entry)
-        ->and(FailureLog::$attempts)->toBe(2);
+        ->and(FailureLog::$attempts)->toBe(2)
+        ->and(FailureLog::$entries)->toHaveCount(2)
+        ->and(FailureLog::products()[0] === $entry)->toBeFalse()
+        ->and(FailureLog::products()[1])->toBe($entry);
 });
 
 #[Attribute(Attribute::TARGET_CLASS)]
