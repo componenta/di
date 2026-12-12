@@ -351,7 +351,8 @@ test('request callback metadata releases transient closures captures inputs depe
                 ->and($result->tag)->toBe('dependency:1');
             $resultReference = WeakReference::create($result);
         } else {
-            expect($result)->toBe(['payload' => $inputReferences[0]->get(), 'tag' => 'dependency:1']);
+            expect($inputReferences[0]->get())->toBeInstanceOf(\stdClass::class)
+                ->and($result)->toBe(['payload' => $inputReferences[0]->get(), 'tag' => 'dependency:1']);
             $resultReference = null;
         }
         expect($inputReferences[1]->get())->toBeNull()
