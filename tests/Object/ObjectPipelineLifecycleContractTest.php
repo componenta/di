@@ -75,6 +75,7 @@ test('an object reflector cannot change the class or constructor plan of a suspe
 
     expect($fiber->start())->toBe('waiting for arguments');
     new ReflectionMethod($source, '__construct')->invoke($source, new PipelineOtherProduct());
+    expect($source->getName())->toBe(PipelineOtherProduct::class);
     $fiber->resume();
 
     expect($container->make(PipelineOtherProduct::class))->toEqual(new PipelineOtherProduct())
