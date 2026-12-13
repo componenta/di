@@ -399,9 +399,11 @@ final class Container extends ContainerEntryOperations implements
             $delegatorObservation = $this->delegatorLookups?->beginLookup($id);
             $this->providerProbes?->trackLookup($id, availability: true, requireResolvable: $requireResolvable);
             $entryId = $this->aliases->resolve($id);
-            // A callback may retarget this alias to an existing core service.
-            // Its availability is known without entering another lookup cycle.
-            if (ProtectedServiceIds::contains($entryId) && $this->cache->tryGetBase($entryId, $base)) {
+            // Without external providers the canonical base already proves availability.
+            // A protected route also takes precedence over external ownership checks.
+            if (($this->externalContainers === null || ProtectedServiceIds::contains($entryId))
+                && $this->cache->hasBase($entryId)
+            ) {
                 return true;
             }
 
@@ -427,7 +429,9 @@ final class Container extends ContainerEntryOperations implements
                     $checkedProviderRevision = $registry->revision;
                 }
             }
-            if ($this->cache->tryGetResolved($id, $resolved) || $this->cache->tryGetBase($entryId, $base)) {
+            if ($this->cache->tryGetResolved($id, $resolved)
+                || ($this->externalContainers !== null && $this->cache->hasBase($entryId))
+            ) {
                 return true;
             }
 

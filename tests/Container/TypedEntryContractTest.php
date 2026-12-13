@@ -33,6 +33,21 @@ test('get returns registered scalar and null values for string ids', function ()
         ->and($di->get('optional.value'))->toBeNull();
 });
 
+test('has recognizes an alias to null without running its delegator before get', function (): void {
+    $di = (new ContainerBuilder())->addServices(['optional.value' => null])->build();
+    $di->alias('optional.alias', 'optional.value');
+    $decorated = false;
+    $di->delegator('optional.alias', static function (mixed $value) use (&$decorated): mixed {
+        $decorated = true;
+        return $value;
+    });
+
+    expect($di->has('optional.alias'))->toBeTrue()
+        ->and($decorated)->toBeFalse()
+        ->and($di->get('optional.alias'))->toBeNull()
+        ->and($decorated)->toBeTrue();
+});
+
 test('class-name ids can resolve objects of a different registered class', function (): void {
     $di = (new ContainerBuilder())->addDefinition(LegacyId::class, new ClassDefinition(Product::class))->build();
     $value = $di->get(LegacyId::class);
