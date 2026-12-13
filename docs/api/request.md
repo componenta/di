@@ -15,6 +15,39 @@ The request extension interfaces belong to `Componenta\DI\Resolver\Parameter\Req
 
 A custom mapper registered as an attribute implements **both** `RequestDataExtractorInterface` and `MapperInterface`; a custom individual extractor implements `ExtractorInterface`. Its registration uses `AttributeDefinition` and a parameter attribute handler; the standard `RequestAttributeHandler` can handle compatible protocols.
 
+## Objects stored in request attributes
+
+When middleware has already placed an object on the request, implement `RequestObjectSourceInterface` on a parameter attribute. Its `objectType(): string` returns the class or interface name used as both the PSR-7 key and the expected base type.
+
+```php
+use Componenta\DI\Attribute\Composition\AttributeDefinition;
+use Componenta\DI\Attribute\Composition\Capability\AuthoritativeValueProvider;
+use Componenta\DI\Attribute\Composition\Capability\InvocationOnlyValueProvider;
+use Componenta\DI\Resolver\Attribute\Handler\RequestObjectHandler;
+use Componenta\DI\Resolver\Parameter\Request\RequestObjectSourceInterface;
+
+#[\Attribute(\Attribute::TARGET_PARAMETER)]
+final readonly class RequestTime implements RequestObjectSourceInterface
+{
+    public function objectType(): string
+    {
+        return \DateTimeInterface::class;
+    }
+}
+
+$definition = new AttributeDefinition(
+    RequestTime::class,
+    new RequestObjectHandler(),
+    [AuthoritativeValueProvider::class, InvocationOnlyValueProvider::class],
+);
+```
+
+Return the definition from `getAttributeDefinitions()`. For a parameter declared as `#[RequestTime] DateTimeInterface $time`, the handler reads `$request->getAttribute(DateTimeInterface::class)` on each call. The two capabilities prevent caller arguments from overriding the object and reject constructor injection.
+
+For an additional type constraint, implement `ConstrainedRequestObjectSourceInterface`. Its `requiredType(): ?string` supplies a type to check before the declared parameter type. Returning `null` skips this extra check. Only `objectType()` determines the request key.
+
+A request is always required. A missing or null attribute resolves to `null` only for nullable targets. An incompatible value raises `ResolutionException` even for a nullable target. The optional constructor argument `subject` names the object in errors about missing objects and unmet additional constraints.
+
 ## RequestMapper
 
 `RequestMapper` is the abstract base for all built-in `Map*` attributes. It implements `MapperInterface` and `CasterProviderAwareInterface`:

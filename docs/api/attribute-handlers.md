@@ -43,6 +43,7 @@ It receives the current value state and returns a new resolved/unresolved state.
 | `LazyHandler` | No arguments | Object | Select lazy object creation when `Lazy` is present. |
 | `MakeHandler` | `__construct(FactoryInterface $factory, ProxyFactoryInterface $proxyFactory, AttributePlanBuilder $plans)` | Both | Handle `Make` and supported proxy injection paths. |
 | `NoConstructorHandler` | No arguments | Object | Disable the constructor when `NoConstructor` is present. |
+| `RequestObjectHandler` | `__construct(?string $subject = null)` | Parameter | Read an [object stored on the request](request.md) by its base type name. |
 | `RequestAttributeHandler` | Constructor below | Parameter | Resolve PSR-7 request sources, map data and construct DTOs. |
 
 "Both" means implementing both `AttributeHandlerInterface` and `ParameterAttributeHandlerInterface`. All parameter implementations expose `resolveParameter()`; object implementations expose `handle()`. `CastHandler::resolveParameter()` has an additional optional `?Closure $beforeConsumption = null` argument, supporting validation of late input-policy changes before consuming a value.

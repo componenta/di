@@ -15,6 +15,39 @@
 
 Собственный преобразователь, регистрируемый как атрибут, реализует **оба** интерфейса: `RequestDataExtractorInterface` и `MapperInterface`. Для получения отдельного значения достаточно `ExtractorInterface`. Регистрация выполняется через `AttributeDefinition` и обработчик атрибутов параметров. Стандартный `RequestAttributeHandler` поддерживает эти договоры.
 
+## Объекты из атрибутов запроса
+
+Если middleware уже поместил объект в запрос, атрибут параметра может реализовать `RequestObjectSourceInterface`. Метод `objectType(): string` возвращает имя класса или интерфейса. Обработчик использует его как ключ PSR-7 и проверяет тип полученного объекта.
+
+```php
+use Componenta\DI\Attribute\Composition\AttributeDefinition;
+use Componenta\DI\Attribute\Composition\Capability\AuthoritativeValueProvider;
+use Componenta\DI\Attribute\Composition\Capability\InvocationOnlyValueProvider;
+use Componenta\DI\Resolver\Attribute\Handler\RequestObjectHandler;
+use Componenta\DI\Resolver\Parameter\Request\RequestObjectSourceInterface;
+
+#[\Attribute(\Attribute::TARGET_PARAMETER)]
+final readonly class RequestTime implements RequestObjectSourceInterface
+{
+    public function objectType(): string
+    {
+        return \DateTimeInterface::class;
+    }
+}
+
+$definition = new AttributeDefinition(
+    RequestTime::class,
+    new RequestObjectHandler(),
+    [AuthoritativeValueProvider::class, InvocationOnlyValueProvider::class],
+);
+```
+
+Зарегистрируйте определение в `getAttributeDefinitions()`. Для параметра `#[RequestTime] DateTimeInterface $time` контейнер прочитает `$request->getAttribute(DateTimeInterface::class)` при каждом вызове. Две возможности в определении исключают подмену аргументом вызова и применение в конструкторе.
+
+Для дополнительного ограничения реализуйте `ConstrainedRequestObjectSourceInterface`. Метод `requiredType(): ?string` задаёт второй тип для проверки перед проверкой объявления параметра. Значение `null` снимает дополнительное ограничение. Ключ запроса всегда задаёт `objectType()`.
+
+Запрос обязателен. Если атрибут отсутствует или равен `null`, допускающий `null` параметр получает `null`. При несовместимом типе значения обработчик выбрасывает `ResolutionException`. Необязательный аргумент `subject` конструктора обработчика задаёт название объекта в сообщениях об отсутствии объекта и нарушении дополнительного ограничения.
+
 ## RequestMapper
 
 `RequestMapper` — абстрактный базовый класс встроенных атрибутов `Map*`. Он реализует `MapperInterface` и `CasterProviderAwareInterface`:

@@ -43,6 +43,7 @@ resolveParameter(
 | `LazyHandler` | Без аргументов | Объект | Выбор отложенного создания для `Lazy`. |
 | `MakeHandler` | `__construct(FactoryInterface $factory, ProxyFactoryInterface $proxyFactory, AttributePlanBuilder $plans)` | Оба | Обработка `Make` и поддерживаемых вариантов внедрения виртуального заместителя. |
 | `NoConstructorHandler` | Без аргументов | Объект | Отключение конструктора при `NoConstructor`. |
+| `RequestObjectHandler` | `__construct(?string $subject = null)` | Параметр | Читает [объект из запроса](request.md) по имени его базового типа. |
 | `RequestAttributeHandler` | Сигнатура ниже | Параметр | Получение данных PSR-7, преобразование полей и создание объектов передачи данных. |
 
 Пометка «Оба» означает реализацию `AttributeHandlerInterface` и `ParameterAttributeHandlerInterface`. Обработчики параметров предоставляют `resolveParameter()`, а обработчики объектов — `handle()`. В `CastHandler::resolveParameter()` есть дополнительный необязательный аргумент `?Closure $beforeConsumption = null`: он позволяет проверить изменения правил источников перед использованием значения.
