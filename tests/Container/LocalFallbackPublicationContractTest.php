@@ -172,10 +172,12 @@ test('a newly published shared null stops the remaining fallback probes', functi
     $executor = (new ContainerBuilder())->build();
     $state = new class () {
         public ?Container $container = null;
+        public bool $published = false;
     };
     $first = new Fallback(static function () use ($state, $claims): bool {
         $di = $state->container ?? throw new LogicException('Expected a container.');
         $di->set('entry', null);
+        $state->published = true;
         return $claims;
     });
     $later = new Fallback(static fn(): never => throw new LogicException('A shared value supersedes this probe.'));
@@ -187,4 +189,5 @@ test('a newly published shared null stops the remaining fallback probes', functi
     } else {
         expect($di->get('entry'))->toBeNull();
     }
+    expect($state->published)->toBeTrue();
 })->with([true, false])->with([true, false]);

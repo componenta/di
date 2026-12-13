@@ -43,6 +43,9 @@ test('changing one alias pipeline preserves independent shared decorations', fun
     $canonical = $container->get('source');
     $sibling = $container->get('sibling');
     $child = $container->get('first.child');
+    expect($canonical)->toEqual(new Entry('source:canonical'))
+        ->and($sibling)->toEqual(new Entry('source:sibling'))
+        ->and($child)->toEqual(new Entry('source:child'));
     expect($container->get('product'))->toBe('value:source:first');
 
     match ($mutation) {
@@ -114,6 +117,8 @@ test('retargeted aliases stop depending on their previous source for invalidatio
     $container->alias('first', 'new');
     $first = $container->get('first');
     $child = $container->get('child');
+    expect($first)->toEqual(new Entry('new:first'))
+        ->and($child)->toEqual(new Entry('new:child'));
 
     $container->set('old', new Entry('replacement'));
 

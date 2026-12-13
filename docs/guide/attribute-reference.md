@@ -14,7 +14,7 @@ All classes below belong to `Componenta\DI\Attribute`. Constructor arguments are
 | `Cast` | P, A | `string $name, mixed $default = DefaultValue::None` | Apply a named caster to an available value, with optional default. |
 | `Transform` | P, A; repeatable | `Closure $callback` | Transform the current value. The callback's first argument is the value; subsequent parameters are resolved through DI. |
 
-`ConfigPath` and `DefaultValue` come from Componenta Config. `Transform` does not create a missing required source. Multiple `Transform` attributes execute in declaration order; with `Cast`, declaration order applies unless composition rules override it.
+`ConfigPath` comes from Componenta Config. The `DefaultValue` marker is `Componenta\Stdlib\DefaultValue` from `componenta/default-value`. `Transform` does not create a missing required source. Multiple `Transform` attributes execute in declaration order; with `Cast`, declaration order applies unless composition rules override it.
 
 ```php
 use Componenta\DI\Attribute\{Config, Env, EntryId, Make, Transform};

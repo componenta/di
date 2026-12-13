@@ -132,10 +132,12 @@ test('get follows a retargeted alias only if the previous fallback declined', fu
 
 test('a selected local resolution failure retains its cause after mounting a provider', function (): void {
     $fixture = new LookupFixture();
+    $mounted = false;
     $error = NotFoundException::forService('dependency');
     $remote = new Provider(static fn(): never => throw new \LogicException('Do not probe after a selected failure.'), static fn(): mixed => null);
-    $fallback = new Fallback(static function (string $id) use ($fixture, $remote): bool {
+    $fallback = new Fallback(static function (string $id) use ($fixture, $remote, &$mounted): bool {
         $fixture->container->addContainer($remote);
+        $mounted = true;
         return true;
     }, static fn(): never => throw $error);
     $fixture->container = new Container($fallback, new ContainerBuilder()->build());
@@ -146,6 +148,7 @@ test('a selected local resolution failure retains its cause after mounting a pro
     } catch (ResolutionException $failure) {
         expect($failure->serviceId)->toBe('service')->and($failure->getPrevious())->toBe($error);
     }
+    expect($mounted)->toBeTrue();
 });
 
 test('an appended owner retrieval failure is never misreported as a missing requested ID', function (): void {
@@ -168,9 +171,11 @@ test('an appended owner retrieval failure is never misreported as a missing requ
 
 test('an appended provider can inspect the same ID after the old local get finishes', function (): void {
     $fixture = new LookupFixture();
+    $inspected = false;
     $external = new Provider(
-        static function () use ($fixture): bool {
+        static function () use ($fixture, &$inspected): bool {
             expect(fn() => $fixture->container->get('service'))->toThrow(NotFoundException::class, 'service');
+            $inspected = true;
             return true;
         },
         static fn(): string => 'external',
@@ -181,22 +186,31 @@ test('an appended provider can inspect the same ID after the old local get finis
     }, static fn(): never => throw new \LogicException('No local route is available.'));
     $fixture->container = new Container($fallback, new ContainerBuilder()->build());
 
-    expect($fixture->container->get('service'))->toBe('external');
+    expect($fixture->container->get('service'))->toBe('external')
+        ->and($inspected)->toBeTrue();
 });
 
 test('a selected local null completes the original route without probing an appended provider', function (): void {
     $fixture = new LookupFixture();
+    $mounted = false;
+    $resolved = false;
     $external = new Provider(
         static fn(): never => throw new \LogicException('The selected local route must complete.'),
         static fn(): null => null,
     );
-    $fallback = new Fallback(static function (string $id) use ($fixture, $external): bool {
+    $fallback = new Fallback(static function (string $id) use ($fixture, $external, &$mounted): bool {
         $fixture->container->addContainer($external);
+        $mounted = true;
         return true;
-    }, static fn(): null => null);
+    }, static function () use (&$resolved): null {
+        $resolved = true;
+        return null;
+    });
     $fixture->container = new Container($fallback, new ContainerBuilder()->build());
 
-    expect($fixture->container->get('service'))->toBeNull();
+    expect($fixture->container->get('service'))->toBeNull()
+        ->and($mounted)->toBeTrue()
+        ->and($resolved)->toBeTrue();
 });
 
 test('an unowned suffix can establish a local entry without replaying the old fallback', function (string $kind): void {

@@ -14,9 +14,17 @@ use Psr\Container\ContainerInterface;
 
 use function Componenta\DI\Tests\Support\container;
 
+final class ReceiverConstructionLog
+{
+    public static int $calls = 0;
+}
+
 final readonly class Receiver
 {
-    public function __construct(private string $label) {}
+    public function __construct(private string $label)
+    {
+        ++ReceiverConstructionLog::$calls;
+    }
 
     public function instance(string $value): string
     {
@@ -147,10 +155,12 @@ test('an unbound method array can resolve a static method declared during class 
 test('a method array uses a static method revealed by service lookup without constructing its owner', function (int $loadOn): void {
     [$alias, $loader] = receiverAlias($loadOn);
     $di = container();
+    $before = ReceiverConstructionLog::$calls;
 
     spl_autoload_register($loader);
     try {
-        expect($di->call([$alias, 'native'], ['value' => 'test']))->toBe('native:test');
+        expect($di->call([$alias, 'native'], ['value' => 'test']))->toBe('native:test')
+            ->and(ReceiverConstructionLog::$calls)->toBe($before);
     } finally {
         spl_autoload_unregister($loader);
     }

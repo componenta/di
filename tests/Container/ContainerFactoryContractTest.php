@@ -61,6 +61,10 @@ test('dependency definitions are construction input rather than a runtime servic
             new DependencyDefinitions([]),
         ))
         ->toThrow(InvalidConfigurationException::class);
+
+    expect($container->has(DependencyDefinitions::class))->toBeFalse()
+        ->and(fn() => $container->get(DependencyDefinitions::class))
+        ->toThrow(NotFoundException::class);
 });
 
 test('dependency definitions cannot be registered declaratively as a service', function (): void {

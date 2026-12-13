@@ -67,6 +67,7 @@ test('rejects an empty method receiver before consulting its backing container',
 
         public function get(string $id): mixed
         {
+            $this->lookups[] = $id;
             throw new \LogicException('No service was advertised: ' . $id);
         }
     };

@@ -233,6 +233,9 @@ test('callable services release replaced reference owners before the native look
          */
         public function __construct(public array $entry, public array $peer) {}
 
+        /** @var list<string> */
+        public array $lookups = [];
+
         public function has(string $id): bool
         {
             return $id === 'selected';
@@ -240,6 +243,10 @@ test('callable services release replaced reference owners before the native look
 
         public function get(string $id): mixed
         {
+            $this->lookups[] = $id;
+            if ($id !== 'selected') {
+                throw new \LogicException('Unexpected callable service lookup: ' . $id);
+            }
             return $this->entry;
         }
     };
@@ -265,7 +272,8 @@ test('callable services release replaced reference owners before the native look
     try {
         $result = $invoke ? $executor->call('selected') : ($resolver->resolve('selected'))();
         expect($result)->toBe('first')
-            ->and($events)->toBe(['autoload', 'destructor', 'autoload end']);
+            ->and($events)->toBe(['autoload', 'destructor', 'autoload end'])
+            ->and(array_values(array_unique($backing->lookups)))->toBe(['selected']);
     } finally {
         spl_autoload_unregister($loader);
     }

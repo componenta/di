@@ -9,6 +9,7 @@ use Pest\Mutate\Plugins\Mutate;
 use Pest\Mutate\Support\MutationTestResult;
 use ReflectionProperty;
 use RuntimeException;
+use Symfony\Component\Filesystem\Exception\IOExceptionInterface;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Exception\ExceptionInterface;
 use Symfony\Component\Process\Exception\ProcessSignaledException;
@@ -32,6 +33,8 @@ final class MutationWorkerCheck
 
     private const array TEST_EXIT_CODES = [0, 1, 2];
 
+    private const int DIAGNOSTIC_STREAM_LIMIT = 65536;
+
     private static ?string $startupRecord = null;
 
     private static ?int $completedExitCode = null;
@@ -41,8 +44,10 @@ final class MutationWorkerCheck
 
     private readonly ReflectionProperty $primaryProcess;
 
-    public function __construct(private readonly string $directory)
-    {
+    public function __construct(
+        private readonly string $directory,
+        private readonly ?string $reportDirectory = null,
+    ) {
         // Pest's result cannot distinguish a test failure from a signal to its worker.
         // Fail at startup if this Pest adapter can no longer inspect that worker.
         $this->primaryProcess = new ReflectionProperty(MutationTest::class, 'process');
@@ -129,7 +134,18 @@ final class MutationWorkerCheck
     /** @return WorkerFailure|null */
     public function consumeOutcome(MutationTest $test): ?array
     {
-        return $this->inspectOutcome($test, $test->result(), $this->primaryProcess($test))[0];
+        $process = $this->primaryProcess($test);
+        $failure = $this->inspectOutcome($test, $test->result(), $process)[0];
+        if ($failure !== null && $process !== null) {
+            $this->report($test, $process, 'primary');
+        }
+
+        return $failure;
+    }
+
+    public function reportDirectory(): ?string
+    {
+        return $this->reportDirectory;
     }
 
     /** @return array{result:?MutationTestResult,failure:?WorkerFailure,kernel_completion:?KernelCompletion}|null */
@@ -151,11 +167,41 @@ final class MutationWorkerCheck
             // Inspect the signal and the new worker's own evidence below.
         } catch (ExceptionInterface) {
             return ['result' => null, 'failure' => self::failure('retry_process_error', null), 'kernel_completion' => null];
+        } finally {
+            // Preserve a recovered attempt as well as a failed one. Its output
+            // belongs in a bounded artifact, never in the score report.
+            $this->report($test, $retry, 'retry');
         }
 
         $result = $retry->isSuccessful() ? MutationTestResult::Untested : MutationTestResult::Tested;
         [$failure, $completion] = $this->inspectOutcome($test, $result, $retry, requireCompletion: true);
         return ['result' => $result, 'failure' => $failure, 'kernel_completion' => $completion];
+    }
+
+    private function report(MutationTest $test, Process $process, string $attempt): void
+    {
+        if ($this->reportDirectory === null) {
+            return;
+        }
+
+        $output = sprintf("exit=%s\nsignal=%s\n", $process->getExitCode() ?? 'unknown', $process->isTerminated() && $process->hasBeenSignaled() ? $process->getTermSignal() : 'none');
+        if ($process->isStarted() && !$process->isOutputDisabled()) {
+            foreach (['stdout' => $process->getOutput(), 'stderr' => $process->getErrorOutput()] as $stream => $contents) {
+                $length = strlen($contents);
+                $output .= sprintf("%s bytes=%d retained=%d\n", $stream, $length, min($length, self::DIAGNOSTIC_STREAM_LIMIT));
+                $output .= substr($contents, -self::DIAGNOSTIC_STREAM_LIMIT) . PHP_EOL;
+            }
+        } else {
+            $output .= "output unavailable\n";
+        }
+
+        try {
+            new Filesystem()->dumpFile($this->reportDirectory . '/' . $test->getId() . '.' . $attempt . '.log', $output);
+        } catch (IOExceptionInterface) {
+            // Diagnostic storage must not replace the independently verified
+            // worker outcome or prevent writing the score report.
+            fwrite(STDERR, sprintf("Cannot save mutation worker diagnostics: %s (%s).\n", $test->getId(), $attempt));
+        }
     }
 
     /** @return array{?WorkerFailure,?KernelCompletion} */

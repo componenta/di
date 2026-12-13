@@ -53,7 +53,12 @@ if (defined('COMPONENTA_DI_MUTATION_ARGUMENTS')) {
         }
         (new \Symfony\Component\Filesystem\Filesystem())->mkdir(dirname($cache->directory()) . '/mutations');
         $pestContainer->add(\Psr\SimpleCache\CacheInterface::class, new \Componenta\DI\Tests\Support\MutationArtifactCache($cache->directory()));
-        $workers = new \Componenta\DI\Tests\Support\MutationWorkerCheck($packageDirectory . '/.phpunit.cache/mutation-ready-' . bin2hex(random_bytes(8)));
+        $workerRun = bin2hex(random_bytes(8));
+        $workerReports = $packageDirectory . '/.phpunit.cache/mutation-workers/' . $workerRun;
+        $workers = new \Componenta\DI\Tests\Support\MutationWorkerCheck(
+            $packageDirectory . '/.phpunit.cache/mutation-ready-' . $workerRun,
+            $workerReports,
+        );
         $workers->start();
         $controlSource = realpath($packageDirectory . '/src/Internal/functions.php');
         if ($controlSource === false) {
@@ -79,7 +84,7 @@ if (defined('COMPONENTA_DI_MUTATION_ARGUMENTS')) {
                 '--colors=never',
                 '--bail',
                 '--do-not-cache-result',
-            ], $packageDirectory, reportDirectory: $packageDirectory . '/.phpunit.cache/mutation-workers', controlSource: $controlSource, workers: $workers);
+            ], $packageDirectory, reportDirectory: $workerReports, controlSource: $controlSource, workers: $workers);
         \Pest\Mutate\Event\Facade::instance()->registerSubscriber($fallback);
         $coverage = new \Componenta\DI\Tests\Support\MutationCoverage($fallback);
         \Pest\Mutate\Event\Facade::instance()->registerSubscriber($coverage);

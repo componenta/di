@@ -221,11 +221,17 @@ test('covered mutations require a valid worker termination', function (string $s
             }
             PHP);
 
-        $workers = new MutationWorkerCheck($directory . '/workers');
+        $diagnostics = $directory . '/diagnostics';
+        if ($scenario === 'retry-log-unavailable') {
+            file_put_contents($diagnostics, 'This file prevents creation of the diagnostic directory.');
+        }
+        $workers = new MutationWorkerCheck($directory . '/workers', $diagnostics);
         $workers->start();
         $worker = <<<'PHP'
             require $argv[1];
             $scenario = $argv[2];
+            fwrite(STDOUT, "worker-stdout:$scenario\n");
+            fwrite(STDERR, "worker-stderr:$scenario\n");
             if ($scenario === 'no-startup-record') {
                 exit(2);
             }
@@ -237,6 +243,13 @@ test('covered mutations require a valid worker termination', function (string $s
             \Componenta\DI\Tests\Support\MutationWorkerCheck::acknowledgeStartup();
             if (str_starts_with($scenario, 'retry-')) {
                 $attempts = $argv[3] . '.attempts';
+                $attempt = is_file($attempts) ? 'retry' : 'primary';
+                if ($scenario === 'retry-pass') {
+                    fwrite(STDOUT, "discarded-stdout-prefix\n" . str_repeat('o', 200000));
+                    fwrite(STDERR, "discarded-stderr-prefix\n" . str_repeat('e', 200000));
+                }
+                fwrite(STDOUT, "\nworker-stdout:$attempt\n");
+                fwrite(STDERR, "\nworker-stderr:$attempt\n");
                 if (!is_file($attempts)) {
                     file_put_contents($attempts, '1');
                     exit(2);
@@ -294,6 +307,7 @@ test('covered mutations require a valid worker termination', function (string $s
         }
         expect($report['complete'])->toBe($score !== null)
             ->and($report['pest_score'])->toBe($score)
+            ->and($report)->toHaveKey('worker_diagnostics_directory', 'diagnostics')
             ->and($report)->toHaveKey('outcomes.0.file', 'source.php')
             ->and($report)->toHaveKey('outcomes.0.result', $outcome)
             ->and($report['worker_failures'] ?? [])->toBe($score === null ? ['primary'] : []);
@@ -314,6 +328,40 @@ test('covered mutations require a valid worker termination', function (string $s
             expect($report)->not->toHaveKey('outcomes.0.worker_retry');
         } elseif ($scenario === 'exit-after-startup') {
             expect($report)->toHaveKey('outcomes.0.worker_retry.failure.reason', 'shutdown_record_missing');
+        }
+        $primaryLog = $diagnostics . '/primary.primary.log';
+        $retryLog = $diagnostics . '/primary.retry.log';
+        $requiresDiagnostics = $score === null || str_starts_with($scenario, 'retry-');
+        $hasDiagnosticOutput = $requiresDiagnostics && $scenario !== 'retry-log-unavailable';
+        expect(is_file($primaryLog))->toBe($hasDiagnosticOutput);
+        if ($hasDiagnosticOutput) {
+            $primaryOutput = (string) file_get_contents($primaryLog);
+            expect($primaryOutput)->toContain('exit=', 'stdout', 'stderr');
+            if ($scenario === 'retry-pass') {
+                expect($primaryOutput)->toContain('worker-stdout:primary', 'worker-stderr:primary');
+                expect($primaryOutput)->not->toContain('worker-stdout:retry', 'discarded-stdout-prefix', 'discarded-stderr-prefix')
+                    ->and(strlen($primaryOutput))->toBeLessThan(150000);
+            } else {
+                expect($primaryOutput)->toContain("worker-stdout:$scenario", "worker-stderr:$scenario");
+            }
+            $outcomes = $report['outcomes'] ?? null;
+            Assert::assertIsArray($outcomes);
+            $outcome = $outcomes[0] ?? null;
+            Assert::assertIsArray($outcome);
+            $wasRetried = isset($outcome['worker_retry']);
+            expect(is_file($retryLog))->toBe($wasRetried);
+            if ($wasRetried) {
+                $retryOutput = (string) file_get_contents($retryLog);
+                expect($retryOutput)->toContain('exit=', 'stdout', 'stderr');
+                if ($scenario === 'retry-pass') {
+                    expect($retryOutput)->toContain('worker-stdout:retry', 'worker-stderr:retry');
+                    expect($retryOutput)->not->toContain('worker-stdout:primary', 'discarded-stdout-prefix', 'discarded-stderr-prefix')
+                        ->and(strlen($retryOutput))->toBeLessThan(150000);
+                } else {
+                    expect($retryOutput)->toContain("worker-stdout:$scenario", "worker-stderr:$scenario");
+                }
+            }
+            expect((string) file_get_contents($path))->not->toContain('worker-stdout:', 'worker-stderr:');
         }
         $failureDetails = $report['worker_failure_details'] ?? [];
         $details = is_array($failureDetails) ? ($failureDetails['primary'] ?? null) : null;
@@ -374,5 +422,6 @@ test('covered mutations require a valid worker termination', function (string $s
     'timeout' => ['timeout', 100, 'timeout'],
     'retry confirms a failing test' => ['retry-assertion', 100, 'tested'],
     'retry confirms a surviving mutation' => ['retry-pass', 0, 'untested'],
+    'retry survives unavailable diagnostic storage' => ['retry-log-unavailable', 0, 'untested'],
     'retry reaches its deadline' => ['retry-timeout', null, 'worker_failure'],
 ]);
