@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Componenta\DI\Resolver\Attribute\Handler;
 
 use Componenta\DI\Attribute\Composition\AttributePlan;
+use Componenta\DI\Attribute\Composition\Capability\AuthoritativeValueProvider;
 use Componenta\DI\Internal\Resolver\Parameter\ParameterContextAccess;
 use Componenta\DI\Internal\Resolver\Parameter\Request\RequestParameter;
 use Componenta\DI\Resolver\Attribute\ParameterAttributeHandlerInterface;
@@ -30,7 +31,7 @@ final readonly class RequestObjectHandler implements ParameterAttributeHandlerIn
         if (!$attribute instanceof RequestObjectSourceInterface) {
             throw new LogicException('RequestObjectHandler received an unsupported parameter attribute.');
         }
-        if ($value->resolved) {
+        if ($value->resolved && !$plan->has(AuthoritativeValueProvider::class)) {
             return $value;
         }
 

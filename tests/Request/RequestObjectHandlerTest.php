@@ -6,13 +6,20 @@ namespace Componenta\DI\Tests\Request\RequestObjectHandler;
 
 use Attribute;
 use Componenta\DI\Attribute\Composition\AttributeDefinition;
+use Componenta\DI\Attribute\Composition\AttributePlan;
 use Componenta\DI\Attribute\Composition\Capability\AuthoritativeValueProvider;
 use Componenta\DI\Attribute\Composition\Capability\InvocationOnlyValueProvider;
+use Componenta\DI\Attribute\Composition\Capability\ValueProvider;
+use Componenta\DI\Attribute\Composition\Capability\ValueTransformer;
 use Componenta\DI\Container;
 use Componenta\DI\Exception\ResolutionException;
 use Componenta\DI\Resolver\Attribute\Handler\RequestObjectHandler;
+use Componenta\DI\Resolver\Attribute\ParameterAttributeHandlerInterface;
+use Componenta\DI\Resolver\Parameter\ParameterAttributeValue;
+use Componenta\DI\Resolver\Parameter\ParameterResolutionContext;
 use Componenta\DI\Resolver\Parameter\Request\ConstrainedRequestObjectSourceInterface;
 use Componenta\DI\Resolver\Parameter\Request\RequestObjectSourceInterface;
+use Componenta\DI\Resolver\Target\ParameterTarget;
 use Componenta\DI\Tests\Support\ContainerBuilder;
 use DateTime;
 use DateTimeImmutable;
@@ -44,10 +51,25 @@ final readonly class ImmutableRequestTime implements ConstrainedRequestObjectSou
     }
 }
 
+#[Attribute(Attribute::TARGET_PARAMETER)]
+final readonly class DefaultTime implements ParameterAttributeHandlerInterface
+{
+    public function resolveParameter(
+        object $attribute,
+        ParameterTarget $target,
+        ParameterResolutionContext $context,
+        AttributePlan $plan,
+        ParameterAttributeValue $value,
+    ): ParameterAttributeValue {
+        return ParameterAttributeValue::resolved(new DateTimeImmutable('2000-01-01'));
+    }
+}
+
 /** @param class-string<RequestObjectSourceInterface> $source */
 function requestObjectContainer(string $source = RequestTime::class): Container
 {
     return (new ContainerBuilder())
+        ->addAttributeDefinition(new AttributeDefinition(DefaultTime::class, new DefaultTime(), [ValueTransformer::class]))
         ->addAttributeDefinition(new AttributeDefinition(
             $source,
             new RequestObjectHandler(),
@@ -130,4 +152,30 @@ test('a valid source object must also satisfy the declared parameter type', func
         ResolutionException::class,
         'resolved #[' . RequestTime::class . '] value of type DateTime does not satisfy declared parameter type',
     );
+});
+
+test('an authoritative request source still reads the request after a preceding transformer', function (): void {
+    $time = new DateTimeImmutable('2026-01-01');
+    $request = (new ServerRequest('GET', '/'))->withAttribute(DateTimeInterface::class, $time);
+    $read = static fn(#[DefaultTime, RequestTime] ?DateTimeInterface $value): ?DateTimeInterface => $value;
+    $container = requestObjectContainer();
+
+    expect($container->call($read, [ServerRequestInterface::class => $request]))->toBe($time)
+        ->and(fn() => $container->call($read))->toThrow(ResolutionException::class, 'PSR-7 request is required');
+});
+
+test('a regular value provider respects an argument already supplied by the caller', function (): void {
+    $container = (new ContainerBuilder())
+        ->addAttributeDefinition(new AttributeDefinition(
+            RequestTime::class,
+            new RequestObjectHandler(),
+            [ValueProvider::class],
+        ))
+        ->build();
+    $supplied = new DateTimeImmutable('2000-01-01');
+
+    expect($container->call(
+        static fn(#[RequestTime] DateTimeInterface $time): DateTimeInterface => $time,
+        ['time' => $supplied],
+    ))->toBe($supplied);
 });

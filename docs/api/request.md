@@ -42,7 +42,7 @@ $definition = new AttributeDefinition(
 );
 ```
 
-Return the definition from `getAttributeDefinitions()`. For a parameter declared as `#[RequestTime] DateTimeInterface $time`, the handler reads `$request->getAttribute(DateTimeInterface::class)` on each call. The two capabilities prevent caller arguments from overriding the object and reject constructor injection.
+Return the definition from `getAttributeDefinitions()`. For a parameter declared as `#[RequestTime] DateTimeInterface $time`, the handler reads `$request->getAttribute(DateTimeInterface::class)` on each call. `AuthoritativeValueProvider` reads from the request even if the caller supplied a value or an earlier transformer produced one. A regular `ValueProvider` keeps a previously resolved value. `InvocationOnlyValueProvider` rejects constructor injection.
 
 For an additional type constraint, implement `ConstrainedRequestObjectSourceInterface`. Its `requiredType(): ?string` supplies a type to check before the declared parameter type. Returning `null` skips this extra check. Only `objectType()` determines the request key.
 

@@ -42,7 +42,7 @@ $definition = new AttributeDefinition(
 );
 ```
 
-Зарегистрируйте определение в `getAttributeDefinitions()`. Для параметра `#[RequestTime] DateTimeInterface $time` контейнер прочитает `$request->getAttribute(DateTimeInterface::class)` при каждом вызове. Две возможности в определении исключают подмену аргументом вызова и применение в конструкторе.
+Зарегистрируйте определение в `getAttributeDefinitions()`. Для параметра `#[RequestTime] DateTimeInterface $time` контейнер прочитает `$request->getAttribute(DateTimeInterface::class)` при каждом вызове. С `AuthoritativeValueProvider` обработчик читает объект из запроса, даже если вызывающий код передал аргумент или предыдущий преобразователь вернул значение. С обычным `ValueProvider` обработчик сохраняет ранее полученное значение. `InvocationOnlyValueProvider` запрещает использование в конструкторе.
 
 Для дополнительного ограничения реализуйте `ConstrainedRequestObjectSourceInterface`. Метод `requiredType(): ?string` задаёт второй тип для проверки перед проверкой объявления параметра. Значение `null` снимает дополнительное ограничение. Ключ запроса всегда задаёт `objectType()`.
 
