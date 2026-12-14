@@ -2,7 +2,7 @@ name: Test quality
 
 on:
   push:
-    branches: [main, 'refactor/shared-contracts-20261212']
+    branches: [main, 'dev']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -34,8 +34,8 @@ jobs:
           coverage: none
           tools: composer:v2
       - name: Use the Config revision verified by Skeleton
-        if: github.ref == 'refs/heads/refactor/shared-contracts-20261212' && !inputs.released_dependencies
-        uses: componenta/skeleton/.github/actions/source-packages@01ab40287334708b4cbabf8ef8d3f2424f55f5be
+        if: github.ref == 'refs/heads/dev' && !inputs.released_dependencies
+        uses: componenta/skeleton/.github/actions/source-packages@2c0aa0e7f18ed503844073c6c363c11c7b0056c8
         with:
           packages: config
       - name: Install dependencies
@@ -45,7 +45,7 @@ jobs:
         if: runner.os == 'Linux'
         run: python3 tools/verify_contract_mutants.py
       - name: Observe native qualification oracle (audit diagnostic)
-        if: runner.os == 'Linux' && github.ref == 'refs/heads/refactor/shared-contracts-20261212'
+        if: runner.os == 'Linux' && github.ref == 'refs/heads/dev'
         shell: bash
         run: |
           set -euo pipefail
@@ -64,7 +64,7 @@ jobs:
 
   audit-branch-coverage:
     name: Audit line and branch coverage (Xdebug)
-    if: github.ref == 'refs/heads/refactor/shared-contracts-20261212'
+    if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     # Reserve time for artifact upload after the bounded measurement step.
     timeout-minutes: 70
@@ -78,7 +78,7 @@ jobs:
           extensions: fileinfo, pdo_sqlite
           coverage: xdebug
           tools: composer:v2
-      - uses: componenta/skeleton/.github/actions/source-packages@01ab40287334708b4cbabf8ef8d3f2424f55f5be
+      - uses: componenta/skeleton/.github/actions/source-packages@2c0aa0e7f18ed503844073c6c363c11c7b0056c8
         if: ${{ !inputs.released_dependencies }}
         with:
           packages: config
