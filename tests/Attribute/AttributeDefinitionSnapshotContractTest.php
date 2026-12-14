@@ -129,11 +129,16 @@ it('retains the original composition rule identity and observes its current stat
 it('captures semantic arrays before validation can execute autoloaders', function (): void {
     $attributeClass = __NAMESPACE__ . '\\SemanticSnapshotAutoloaded' . bin2hex(random_bytes(8));
     $required = SemanticSnapshotSecond::class;
-    $loader = static function (string $class) use ($attributeClass, &$required): void {
+    $capability = LifecycleHook::class;
+    $originalRule = $rule = new SemanticSnapshotRule();
+    $capabilities = [&$capability];
+    $loader = static function (string $class) use ($attributeClass, &$required, &$capability, &$rule): void {
         if ($class !== $attributeClass) {
             return;
         }
         $required = SemanticSnapshotOther::class;
+        $capability = ValueTransformer::class;
+        $rule = new SemanticSnapshotRule();
         eval('namespace ' . __NAMESPACE__ . '; #[\\Attribute(\\Attribute::TARGET_CLASS)] final class '
             . substr($attributeClass, strrpos($attributeClass, '\\') + 1) . ' {}');
     };
@@ -141,10 +146,17 @@ it('captures semantic arrays before validation can execute autoloaders', functio
 
     try {
         /** @var class-string $attributeClass */
-        $definition = new AttributeDefinition($attributeClass, requires: [&$required]);
+        $definition = new AttributeDefinition(
+            $attributeClass,
+            capabilities: $capabilities,
+            requires: [&$required, SemanticSnapshotFirst::class, &$required],
+            rules: [&$rule],
+        );
 
         expect($required)->toBe(SemanticSnapshotOther::class)
-            ->and($definition->requires)->toBe([SemanticSnapshotSecond::class]);
+            ->and($definition->capabilities)->toBe([LifecycleHook::class])
+            ->and($definition->rules)->toBe([$originalRule])
+            ->and($definition->requires)->toBe([SemanticSnapshotSecond::class, SemanticSnapshotFirst::class, SemanticSnapshotSecond::class]);
     } finally {
         spl_autoload_unregister($loader);
     }

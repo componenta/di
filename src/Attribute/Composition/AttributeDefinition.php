@@ -53,12 +53,12 @@ final readonly class AttributeDefinition
     ) {
         // Validation can autoload user code. Own every array slot before that
         // code can rebind a caller reference; rule objects retain their identity.
-        $this->capabilities = self::snapshot($capabilities);
-        $this->requires = self::snapshot($requires);
-        $this->forbids = self::snapshot($forbids);
-        $this->before = self::snapshot($before);
-        $this->after = self::snapshot($after);
-        $this->rules = self::snapshot($rules);
+        $this->capabilities = $capabilities === [] ? [] : self::snapshot($capabilities);
+        $this->requires = $requires === [] ? [] : self::snapshot($requires);
+        $this->forbids = $forbids === [] ? [] : self::snapshot($forbids);
+        $this->before = $before === [] ? [] : self::snapshot($before);
+        $this->after = $after === [] ? [] : self::snapshot($after);
+        $this->rules = $rules === [] ? [] : self::snapshot($rules);
 
         if (!class_exists($attribute) && !interface_exists($attribute) && !class_exists($attribute, false)) {
             throw new InvalidConfigurationException(sprintf(
@@ -89,6 +89,9 @@ final readonly class AttributeDefinition
             }
         }
 
+        if ($this->requires === [] && $this->forbids === [] && $this->before === [] && $this->after === []) {
+            return;
+        }
         self::assertSelectors($this->requires, 'requires');
         self::assertSelectors($this->forbids, 'forbids');
         self::assertSelectors($this->before, 'before');
@@ -97,15 +100,21 @@ final readonly class AttributeDefinition
 
     /**
      * @template T
-     * @param list<T> $values
-     * @return list<T>
+     * @param array<array-key, T> $values
+     * @return ($values is list<T> ? list<T> : array<array-key, T>)
      */
     private static function snapshot(array $values): array
     {
-        if ($values === []) {
-            return [];
+        if (!array_is_list($values)) {
+            // Preserve keys exactly, including numeric strings that PHP would cast on assignment.
+            return array_map(static fn(mixed $value): mixed => $value, $values);
         }
-        return array_map(static fn(mixed $value): mixed => $value, $values);
+
+        $snapshot = [];
+        foreach ($values as $value) {
+            $snapshot[] = $value;
+        }
+        return $snapshot;
     }
 
     /** @param list<class-string> $selectors */
