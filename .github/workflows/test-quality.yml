@@ -2,7 +2,7 @@ name: Test quality
 
 on:
   push:
-    branches: [main, test-audit, 'refactor/shared-contracts-20261212']
+    branches: [main, 'refactor/shared-contracts-20261212']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -35,7 +35,7 @@ jobs:
           tools: composer:v2
       - name: Use the Config revision verified by Skeleton
         if: github.ref == 'refs/heads/refactor/shared-contracts-20261212' && !inputs.released_dependencies
-        uses: componenta/skeleton/.github/actions/source-packages@03798da33b0fc7728b8e7ce380f7b8ceb9044945
+        uses: componenta/skeleton/.github/actions/source-packages@01ab40287334708b4cbabf8ef8d3f2424f55f5be
         with:
           packages: config
       - name: Install dependencies
@@ -45,7 +45,7 @@ jobs:
         if: runner.os == 'Linux'
         run: python3 tools/verify_contract_mutants.py
       - name: Observe native qualification oracle (audit diagnostic)
-        if: runner.os == 'Linux' && github.ref == 'refs/heads/test-audit'
+        if: runner.os == 'Linux' && github.ref == 'refs/heads/refactor/shared-contracts-20261212'
         shell: bash
         run: |
           set -euo pipefail
@@ -64,7 +64,7 @@ jobs:
 
   audit-branch-coverage:
     name: Audit line and branch coverage (Xdebug)
-    if: github.ref == 'refs/heads/test-audit'
+    if: github.ref == 'refs/heads/refactor/shared-contracts-20261212'
     runs-on: ubuntu-latest
     # Reserve time for artifact upload after the bounded measurement step.
     timeout-minutes: 70
@@ -78,7 +78,11 @@ jobs:
           extensions: fileinfo, pdo_sqlite
           coverage: xdebug
           tools: composer:v2
-      - name: Install released dependencies
+      - uses: componenta/skeleton/.github/actions/source-packages@01ab40287334708b4cbabf8ef8d3f2424f55f5be
+        if: ${{ !inputs.released_dependencies }}
+        with:
+          packages: config
+      - name: Install dependencies
         run: composer update --no-interaction --prefer-dist --no-progress
       - name: Observe qualification routes with Xdebug
         timeout-minutes: 10

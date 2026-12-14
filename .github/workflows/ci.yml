@@ -4,8 +4,7 @@ on:
   push:
     branches:
       - main
-      - test-audit
-      - 'refactor/di6-*'
+      - refactor/shared-contracts-20261212
   pull_request:
     branches:
       - main
@@ -46,6 +45,9 @@ jobs:
       - name: Validate Composer metadata
         run: composer validate --strict
 
+      - uses: componenta/skeleton/.github/actions/source-packages@01ab40287334708b4cbabf8ef8d3f2424f55f5be
+        with:
+          packages: config
       - name: Install dependencies
         env:
           DI_VALIDATION_CONSTRAINT: ${{ matrix.validation }}
@@ -94,11 +96,11 @@ jobs:
           coverage: none
           tools: composer:v2
 
-      - name: Install and smoke test a production consumer
+      - name: Prepare the production consumer
         shell: bash
         run: |
-          consumer_workspace="$(mktemp -d "$RUNNER_TEMP/di-consumer.XXXXXX")"
-          trap 'rm -rf "$consumer_workspace"' EXIT
+          consumer_workspace="$(mktemp -d .ci-consumer.XXXXXX)"
+          echo "DI_CONSUMER=$consumer_workspace" >> "$GITHUB_ENV"
           mkdir "$consumer_workspace/package" "$consumer_workspace/consumer"
           git archive HEAD | tar -x -C "$consumer_workspace/package"
           cat > "$consumer_workspace/consumer/composer.json" <<'JSON'
@@ -111,6 +113,14 @@ jobs:
             "prefer-stable": true
           }
           JSON
+      - uses: componenta/skeleton/.github/actions/source-packages@01ab40287334708b4cbabf8ef8d3f2424f55f5be
+        with:
+          manifest: ${{ env.DI_CONSUMER }}/consumer/composer.json
+          packages: config
+      - name: Install and smoke test a production consumer
+        shell: bash
+        run: |
+          consumer_workspace="$DI_CONSUMER"
           composer update --working-dir="$consumer_workspace/consumer" \
             --prefer-lowest --prefer-stable --no-dev --no-interaction --no-progress --prefer-dist
           cmp "$consumer_workspace/package/composer.json" "$consumer_workspace/consumer/vendor/componenta/di/composer.json"
@@ -143,6 +153,9 @@ jobs:
       - name: Validate Composer metadata
         run: composer validate --strict
 
+      - uses: componenta/skeleton/.github/actions/source-packages@01ab40287334708b4cbabf8ef8d3f2424f55f5be
+        with:
+          packages: config
       - name: Install dependencies
         run: composer update --no-interaction --no-progress --prefer-dist
 
@@ -171,6 +184,9 @@ jobs:
       - name: Validate Composer metadata
         run: composer validate --strict
 
+      - uses: componenta/skeleton/.github/actions/source-packages@01ab40287334708b4cbabf8ef8d3f2424f55f5be
+        with:
+          packages: config
       - name: Install dependencies
         run: composer update --no-interaction --no-progress --prefer-dist
 
@@ -229,6 +245,9 @@ jobs:
           ini-values: memory_limit=2G
           tools: composer:v2
 
+      - uses: componenta/skeleton/.github/actions/source-packages@01ab40287334708b4cbabf8ef8d3f2424f55f5be
+        with:
+          packages: config
       - name: Download the exact inventory and dependency lock
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
