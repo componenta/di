@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Componenta\DI\Internal;
 
+use function array_key_exists;
+
 /**
  * Two-tier entry cache used internally by the container.
  *
@@ -45,16 +47,11 @@ final class EntryCache
     /** @phpstan-impure */
     public function tryGetBase(string $id, mixed &$value): bool
     {
-        if (isset($this->base[$id])) {
-            $value = $this->base[$id];
-            return true;
-        }
-
         if (!array_key_exists($id, $this->base)) {
             return false;
         }
 
-        $value = null;
+        $value = $this->base[$id];
         return true;
     }
 
@@ -120,16 +117,11 @@ final class EntryCache
 
     public function tryGetResolved(string $id, mixed &$value): bool
     {
-        if (isset($this->resolved[$id])) {
-            $value = $this->resolved[$id];
-            return true;
-        }
-
         if (!array_key_exists($id, $this->resolved)) {
             return false;
         }
 
-        $value = null;
+        $value = $this->resolved[$id];
         return true;
     }
 

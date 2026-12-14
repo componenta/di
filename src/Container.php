@@ -435,6 +435,12 @@ final class Container extends ContainerEntryOperations implements
                 return true;
             }
 
+            // A registered definition wins before any fallback. Preserve recursive probe errors.
+            if ($this->resolver->hasBinding($entryId)) {
+                $this->lookupGuard?->assertInactive($localGuard);
+                return true;
+            }
+
             return $this->hasUncachedEntry(
                 $id,
                 $entryId,

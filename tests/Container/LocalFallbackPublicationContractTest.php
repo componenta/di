@@ -7,6 +7,7 @@ namespace Componenta\DI\Tests\Container\LocalFallbackPublicationContract;
 use Closure;
 use Componenta\DI\Container;
 use Componenta\DI\Definition\Definition;
+use Componenta\DI\Exception\CircularDependencyException;
 use Componenta\DI\Exception\NotFoundException;
 use Componenta\DI\ProxyFactory;
 use Componenta\DI\Resolver\Entry\CompositeResolver;
@@ -14,6 +15,7 @@ use Componenta\DI\Resolver\Entry\EntryParameters;
 use Componenta\DI\Resolver\Entry\EntryResolverInterface;
 use Componenta\DI\Resolver\Entry\FactoryResolver;
 use Componenta\DI\Tests\Support\ContainerBuilder;
+use Fiber;
 use Generator;
 use LogicException;
 use WeakReference;
@@ -130,6 +132,49 @@ test('a cold has considers bindings published during fallback availability check
             ->and($calls)->toBe(1);
     }
 })->with(['service', 'definition', 'unrelated'])->with([true, false]);
+
+test('a definition published during has preserves recursion checks in the current fiber only', function (bool $alias): void {
+    $container = (new ContainerBuilder())->build();
+    $canonical = __NAMESPACE__ . '\\Published_' . bin2hex(random_bytes(6));
+    $requested = $alias ? 'published.alias' : $canonical;
+    if ($alias) {
+        $container->alias($requested, $canonical);
+    }
+
+    $calls = 0;
+    $loader = static function (string $class) use ($container, $canonical, $requested, &$calls): void {
+        if ($class !== $canonical) {
+            return;
+        }
+
+        $container->set($canonical, Definition::factory(static function () use (&$calls): Product {
+            ++$calls;
+            return new Product('factory');
+        }));
+        expect(fn() => $container->has($requested))->toThrow(
+            CircularDependencyException::class,
+            "Circular dependency detected: $requested -> $requested.",
+        );
+
+        $other = new Fiber(static fn(): bool => $container->has($requested));
+        $other->start();
+        expect($other->getReturn())->toBeTrue();
+    };
+
+    spl_autoload_register($loader);
+    try {
+        expect($container->has($requested))->toBeTrue();
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+
+    expect($container->has($requested))->toBeTrue()
+        ->and($calls)->toBe(0);
+    $product = $container->get($requested);
+    expect($product)->toEqual(new Product('factory'))
+        ->and($container->get($canonical))->toBe($product)
+        ->and($calls)->toBe(1);
+})->with([false, true]);
 
 test('a cold make selects a newly registered definition and keeps ignoring shared overrides', function (string $scenario, bool $declare): void {
     $di = (new ContainerBuilder())->build();
