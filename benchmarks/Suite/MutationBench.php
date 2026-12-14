@@ -136,22 +136,48 @@ final class MutationBench
         $this->result = $this->container->has('external.value');
     }
 
-    #[Bench\BeforeMethods('prepareExternal')]
-    #[Bench\AfterMethods('verifyExternalGet')]
+    public function provideProviders(): iterable
+    {
+        yield 'local' => ['count' => 0, 'owned' => false];
+        foreach ([1, 4, 16] as $count) {
+            yield 'miss-' . $count => ['count' => $count, 'owned' => false];
+            yield 'last-' . $count => ['count' => $count, 'owned' => true];
+        }
+    }
+
+    public function prepareProviders(array $params): void
+    {
+        $this->container = Fixtures::container();
+        $this->container->set('external.value', 0);
+        for ($i = 1; $i <= $params['count']; ++$i) {
+            $owns = $params['owned'] && $i === $params['count'];
+            $this->container->addContainer(new ExternalProvider($owns ? ['external.value' => 1] : []));
+        }
+    }
+
+    public function verifyProviderGet(array $params): void
+    {
+        Fixtures::check($this->result === (int)$params['owned'], 'Unexpected lookup owner.');
+    }
+
+    #[Bench\ParamProviders('provideProviders')]
+    #[Bench\BeforeMethods('prepareProviders')]
+    #[Bench\AfterMethods('verifyProviderGet')]
     #[Bench\Revs(10000)]
     #[Bench\Iterations(7)]
     #[Bench\Warmup(100)]
-    public function benchExternalGet(): void
+    public function benchExternalGet(array $params): void
     {
         $this->result = $this->container->get('external.value');
     }
 
-    #[Bench\BeforeMethods('prepareExternal')]
+    #[Bench\ParamProviders('provideProviders')]
+    #[Bench\BeforeMethods('prepareProviders')]
     #[Bench\AfterMethods('verifyExternalHas')]
     #[Bench\Revs(10000)]
     #[Bench\Iterations(7)]
     #[Bench\Warmup(100)]
-    public function benchExternalHas(): void
+    public function benchExternalHas(array $params): void
     {
         $this->result = $this->container->has('external.value');
     }

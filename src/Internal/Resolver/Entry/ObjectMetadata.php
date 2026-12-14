@@ -8,6 +8,8 @@ use Componenta\DI\Resolver\Target\ParameterTarget;
 use ReflectionClass;
 use ReflectionMethod;
 
+use function Componenta\DI\Internal\is_entry_class_eligible;
+
 /**
  * Fully discovered immutable runtime metadata for one object class.
  *
@@ -15,6 +17,8 @@ use ReflectionMethod;
  */
 final class ObjectMetadata
 {
+    public readonly bool $canCreate;
+
     /** @var ReflectionClass<object> */
     public ReflectionClass $attributeTarget {
         get => $this->attributeSource?->getName() === $this->class->getName()
@@ -32,8 +36,11 @@ final class ObjectMetadata
         public readonly ?ReflectionMethod $constructor,
         public readonly array $constructorTargets,
         public readonly bool $hasAttributeHandlers,
-        public readonly bool $hasBeforeConstructorPolicy,
+        bool $hasBeforeConstructorPolicy,
         private readonly ?ReflectionClass $attributeSource,
         public readonly bool $nativeConstructorMetadata,
-    ) {}
+    ) {
+        $this->canCreate = is_entry_class_eligible($class)
+            && ($hasBeforeConstructorPolicy || $class->isInstantiable());
+    }
 }

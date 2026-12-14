@@ -2,10 +2,15 @@ name: Test quality
 
 on:
   push:
-    branches: [main, test-audit]
+    branches: [main, test-audit, 'refactor/shared-contracts-20261212']
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      released_dependencies:
+        description: Use only published dependencies on the unification branch
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,7 +33,12 @@ jobs:
           extensions: fileinfo, pdo_sqlite
           coverage: none
           tools: composer:v2
-      - name: Install released dependencies
+      - name: Use the Config revision verified by Skeleton
+        if: github.ref == 'refs/heads/refactor/shared-contracts-20261212' && !inputs.released_dependencies
+        uses: componenta/skeleton/.github/actions/source-packages@03798da33b0fc7728b8e7ce380f7b8ceb9044945
+        with:
+          packages: config
+      - name: Install dependencies
         run: composer update --no-interaction --prefer-dist --no-progress
       - run: composer test-order
       - name: Verify targeted red-green controls

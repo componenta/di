@@ -165,6 +165,18 @@ final class Fixtures
 
 final class Leaf {}
 
+#[Pending01]
+final class OnePending {}
+
+#[Pending01, Pending02, Pending03, Pending04, Pending05, Pending06, Pending07, Pending08]
+final class EightPending {}
+
+#[Pending01, Pending02, Pending03, Pending04, Pending05, Pending06, Pending07, Pending08]
+#[Pending09, Pending10, Pending11, Pending12, Pending13, Pending14, Pending15, Pending16]
+#[Pending17, Pending18, Pending19, Pending20, Pending21, Pending22, Pending23, Pending24]
+#[Pending25, Pending26, Pending27, Pending28, Pending29, Pending30, Pending31, Pending32]
+final class ThirtyTwoPending {}
+
 final class EmptyEntry {}
 
 final readonly class Product

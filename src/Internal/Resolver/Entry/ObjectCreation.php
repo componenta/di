@@ -29,8 +29,6 @@ use Componenta\DI\Resolver\Parameter\ParametersResolver;
 use ReflectionClass;
 use ReflectionMethod;
 
-use function Componenta\DI\Internal\is_entry_class_eligible;
-
 /** Runs the object creation lifecycle and keeps ownership of parameter sources. @internal */
 final class ObjectCreation
 {
@@ -76,11 +74,7 @@ final class ObjectCreation
      */
     public function canCreate(string|ReflectionClass $class): bool
     {
-        $metadata = $this->objectPlans->metadata($class);
-        if (!is_entry_class_eligible($metadata->class)) {
-            return false;
-        }
-        return $metadata->class->isInstantiable() || $metadata->hasBeforeConstructorPolicy;
+        return $this->objectPlans->metadata($class)->canCreate;
     }
 
     /**

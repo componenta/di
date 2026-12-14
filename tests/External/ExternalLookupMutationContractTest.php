@@ -159,6 +159,65 @@ test('availability rejects external ownership after the alias points to an unava
     expect($external->getCalls)->toBe(0);
 });
 
+test('repeated local lookups probe every provider in order until the first current owner', function (int $count): void {
+    $local = new Product('local');
+    $container = (new ContainerBuilder())->addService('known', $local)->build();
+    $queries = [];
+    $owner = null;
+    $ids = range(1, $count);
+    foreach ($ids as $index) {
+        $container->addContainer(new OwnershipProvider(
+            ['known' => 'external-' . $index],
+            static function (string $id) use ($index, &$queries, &$owner): bool {
+                if ($id === 'known') {
+                    $queries[] = $index;
+                    return $index === $owner;
+                }
+                return false;
+            },
+        ));
+    }
+    foreach ([null, $count, 1, null] as $owner) {
+        $expected = $owner === null ? $ids : range(1, $owner);
+        $queries = [];
+        expect($container->has('known'))->toBeTrue()
+            ->and($queries)->toBe($expected);
+        $queries = [];
+        expect($container->get('known'))->toBe($owner === null ? $local : 'external-' . $owner)
+            ->and($queries)->toBe($expected);
+    }
+})->with([1, 4, 16]);
+
+test('a suspended lookup stops inspecting providers after its parent alias becomes protected', function (bool $availability): void {
+    $container = (new ContainerBuilder())->addService('known', new Product('known'))->build();
+    $container->alias('parent', 'known');
+    $container->alias('requested', 'parent');
+    $container->addContainer(new OwnershipProvider([], static function (string $id): bool {
+        if ($id === 'requested') {
+            Fiber::suspend($id);
+        }
+        return false;
+    }));
+    $laterQueries = [];
+    $container->addContainer(new OwnershipProvider([], static function (string $id) use (&$laterQueries): bool {
+        $laterQueries[] = $id;
+        return false;
+    }));
+
+    $lookup = new Fiber(static function () use ($container, $availability): void {
+        if ($availability) {
+            expect($container->has('requested'))->toBeFalse();
+        } else {
+            expectUnavailableAlias($container);
+        }
+    });
+    expect($lookup->start())->toBe('requested');
+    $container->alias('parent', DependencyDefinitions::class);
+    $lookup->resume();
+    expect($lookup->isTerminated())->toBeTrue()
+        ->and($laterQueries)->toBe([]);
+})->with(['get' => false, 'has' => true]);
+
 test('a factory does not share a fallback based on an ownership check before another provider was published', function (bool $readsRegistry, bool $inFiber): void {
     $di = (new ContainerBuilder())
         ->addService('source', 'local')

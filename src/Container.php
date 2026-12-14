@@ -179,6 +179,7 @@ final class Container extends ContainerEntryOperations implements
             $this->providerProbes?->trackLookup($id, requireResolvable: $requireResolvable);
             $entryId = null;
             if ($this->externalContainers !== null) {
+                $routingRevision = $this->aliases->revision;
                 $entryId = $this->aliases->resolve($id);
                 if (!ProtectedServiceIds::contains($id) && !ProtectedServiceIds::contains($entryId)) {
                     $externalGuard = "\0external:" . $id;
@@ -188,12 +189,14 @@ final class Container extends ContainerEntryOperations implements
                     $registry = $this->externalContainers;
                     $external = $registry->findOwning(
                         $id,
-                        fn(string $dependencyId): bool => !$this->isProtectedDependency($dependencyId),
+                        $this->externalInspectionGuard($routingRevision),
                         $requireResolvable,
                         $probes,
                     );
                     // External has() may retarget aliases before local resolution.
-                    $entryId = $this->aliases->resolve($id);
+                    if ($this->aliases->revision !== $routingRevision) {
+                        $entryId = $this->aliases->resolve($id);
+                    }
                     if ($external !== null && !ProtectedServiceIds::contains($entryId)) {
                         $lookupGuard->enter($externalGuard, serviceId: $id);
                         try {
@@ -412,17 +415,20 @@ final class Container extends ContainerEntryOperations implements
                 && !ProtectedServiceIds::contains($id)
                 && !ProtectedServiceIds::contains($entryId)
             ) {
+                $routingRevision = $this->aliases->revision;
                 $lookupGuard = $this->lookupGuard ??= new CycleGuard();
                 if (!$lookupGuard->contains($localGuard)) {
                     $registry = $this->externalContainers;
                     $external = $registry->findOwning(
                         $id,
-                        fn(string $dependencyId): bool => !$this->isProtectedDependency($dependencyId),
+                        $this->externalInspectionGuard($routingRevision),
                         $requireResolvable,
                         $this->providerProbes ?? $this->externalLookupProbes(),
                     );
                     // External has() may retarget aliases before local availability checks.
-                    $entryId = $this->aliases->resolve($id);
+                    if ($this->aliases->revision !== $routingRevision) {
+                        $entryId = $this->aliases->resolve($id);
+                    }
                     if ($external !== null && !ProtectedServiceIds::contains($entryId)) {
                         return true;
                     }
@@ -855,6 +861,18 @@ final class Container extends ContainerEntryOperations implements
             }
         }
         return $dependencies;
+    }
+
+    /**
+     * The requested route was already checked. Only an alias change during
+     * an external callback can make it protected before the next probe.
+     *
+     * @return Closure(string):bool
+     */
+    private function externalInspectionGuard(int $routingRevision): Closure
+    {
+        return fn(string $id): bool => $this->aliases->revision === $routingRevision
+            || !$this->isProtectedDependency($id);
     }
 
     /**
