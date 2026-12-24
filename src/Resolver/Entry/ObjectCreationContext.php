@@ -354,7 +354,7 @@ final class ObjectCreationContext extends ObjectCreationScope
         if ($owner === null || $owner->getName() === $this->declaration->getName() || $property->isPrivate()) {
             return false;
         }
-        [, $name] = self::nativeProperty($property);
+        $name = self::nativeProperty($property)[1];
         if (!$owner->hasProperty($name)) {
             return false;
         }

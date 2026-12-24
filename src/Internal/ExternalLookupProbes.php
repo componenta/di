@@ -147,7 +147,10 @@ final class ExternalLookupProbes
             return;
         }
         $observation = &$observations[$index];
-        while (isset($observation['pending']) && !$observation['superseded']) {
+        while (isset($observation['pending'])) {
+            if ($observation['superseded']) {
+                return;
+            }
             $pending = $observation['pending'];
             unset($observation['pending']);
             foreach ($pending as [$dependency, $resolvable, $previous]) {

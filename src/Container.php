@@ -809,8 +809,11 @@ final class Container extends ContainerEntryOperations implements
     /** @param LookupIds|null $decisions */
     private function deferOwnerChecks(?array $decisions): void
     {
+        if ($decisions === null) {
+            return;
+        }
         $seen = [];
-        while ($decisions !== null && $decisions !== ExternalLookupProbes::EMPTY_IDS) {
+        while ($decisions !== ExternalLookupProbes::EMPTY_IDS) {
             $entries = [];
             foreach ($decisions as $mode => $ids) {
                 foreach ($ids as $key => $_) {
@@ -827,8 +830,11 @@ final class Container extends ContainerEntryOperations implements
                     }
                 }
             }
+            if ($entries === []) {
+                return;
+            }
             // A different provider can consult an already cached chain via get().
-            $decisions = $entries === [] ? null : $this->providerProbes?->ownersReadingValues($entries);
+            $decisions = $this->providerProbes?->ownersReadingValues($entries) ?? ExternalLookupProbes::EMPTY_IDS;
         }
     }
 
