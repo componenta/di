@@ -124,6 +124,15 @@ jobs:
           cmp "$consumer_workspace/package/composer.json" "$consumer_workspace/consumer/vendor/componenta/di/composer.json"
           diff -r "$consumer_workspace/package/src" "$consumer_workspace/consumer/vendor/componenta/di/src"
           php tests/consumer-smoke.php "$consumer_workspace/consumer/vendor/autoload.php"
+      - name: Check out the Identity 1.3 consumer contract
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: componenta/identity
+          ref: 191517b84f7fa5c8d7fb45e3ff697c1d7f752f0a
+          path: .ci-identity
+          persist-credentials: false
+      - name: Verify the Identity provider with the DI candidate
+        run: php .ci-identity/tests/consumer-smoke.php "$DI_CONSUMER/consumer/vendor/autoload.php"
 
   windows:
     name: Windows PHP ${{ matrix.php }}
