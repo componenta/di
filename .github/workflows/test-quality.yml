@@ -35,7 +35,7 @@ jobs:
           tools: composer:v2
       - name: Use the Config revision verified by Skeleton
         if: github.ref == 'refs/heads/dev' && !inputs.released_dependencies
-        uses: componenta/skeleton/.github/actions/source-packages@846742991dd8994be7b95d45e2b9f6adfda6afa0
+        uses: componenta/skeleton/.github/actions/source-packages@e76ff78d36d8b26984e426933e860b869e47da60
         with:
           packages: config
       - name: Install dependencies
@@ -78,7 +78,7 @@ jobs:
           extensions: fileinfo, pdo_sqlite
           coverage: xdebug
           tools: composer:v2
-      - uses: componenta/skeleton/.github/actions/source-packages@846742991dd8994be7b95d45e2b9f6adfda6afa0
+      - uses: componenta/skeleton/.github/actions/source-packages@e76ff78d36d8b26984e426933e860b869e47da60
         if: ${{ !inputs.released_dependencies }}
         with:
           packages: config
