@@ -25,3 +25,7 @@ Componenta DI is a PSR-11 dependency injection container requiring PHP 8.5.13 or
 - [Definitions and extension interfaces](migrations/di6-definitions.md)
 - [Callbacks and union autowiring](migrations/di6-callbacks.md)
 
+## Running checks
+
+`composer test` runs the container tests. `composer test-coverage` measures coverage of `src` with the same suite. On Linux, `composer check-release` runs static analysis and the separate `Release` suite for the tag and publication scripts. Use `composer test-release` for the tests alone. They require Bash and Git, use temporary local repositories and simulate the GitHub CLI. A skipped release check fails the suite.
+

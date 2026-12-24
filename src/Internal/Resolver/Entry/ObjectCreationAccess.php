@@ -29,9 +29,13 @@ abstract class ObjectCreationAccess extends ObjectCreationScope
      * @param Closure():T $dispatch
      * @return T
      */
-    public static function dispatch(ObjectCreationContext $context, AttributePhase $phase, Closure $dispatch): mixed
-    {
-        return $context->runPhase($phase, $dispatch);
+    public static function dispatch(
+        ObjectCreationContext $context,
+        AttributePhase $phase,
+        Closure $dispatch,
+        ?ObjectResolutionParameterStore $sources = null,
+    ): mixed {
+        return $context->runPhase($phase, $dispatch, $sources === null ? null : $sources->assertHandlerSourcesUnchanged(...));
     }
 
     /** Reads a snapshot of one supplied argument. */
@@ -42,12 +46,17 @@ abstract class ObjectCreationAccess extends ObjectCreationScope
 
     public static function recheckParameters(ObjectCreationContext $context): void
     {
-        $context->assertParametersReadable();
+        $context->assertParametersReadable(resolvedOnly: true);
     }
 
     public static function requireOpenProperties(ObjectCreationContext $context): void
     {
         $context->assertPropertyWritesOpen();
+    }
+
+    public static function writeCastResult(ObjectCreationContext $context, ReflectionProperty $property, mixed $value): void
+    {
+        $context->assignProperty($property, $value, fromCast: true);
     }
 
     /** @param Closure():void $resolve */

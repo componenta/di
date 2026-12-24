@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Componenta\DI\Internal;
 
-use ReflectionReference;
-
 /**
  * Filters reserved resolution parameter names before arguments reach extensions.
  *
@@ -34,24 +32,6 @@ final class ResolutionMetadata
         }
 
         return $parameters;
-    }
-
-    /**
-     * Selects invocation slots while retaining literal argument values.
-     * @template TKey of array-key
-     * @template TValue
-     * @param array<TKey,TValue> $parameters
-     * @return array<TKey,TValue>
-     */
-    public static function invocationSlots(array $parameters): array
-    {
-        $referenced = [];
-        foreach ($parameters as $key => $value) {
-            if (ReflectionReference::fromArrayElement($parameters, $key) !== null) {
-                $referenced[$key] = $value;
-            }
-        }
-        return $referenced === [] ? $parameters : array_replace($parameters, $referenced);
     }
 
     private function __construct() {}

@@ -10,12 +10,13 @@ use Pest\Mutate\Mutation;
 use Pest\Support\Coverage;
 use Pest\TestSuite;
 use RuntimeException;
-use SebastianBergmann\CodeCoverage\CodeCoverage;
-use SebastianBergmann\CodeCoverage\Report\PHP;
+use SebastianBergmann\CodeCoverage\Data\ProcessedCodeCoverageData;
+use SebastianBergmann\CodeCoverage\Serialization\Serializer;
+use SebastianBergmann\CodeCoverage\Serialization\Unserializer;
 
 final class MutationCoverage implements StartMutationGenerationSubscriber
 {
-    /** Pinned Pest 4 generated class selectors; these are not executed line coverage. */
+    /** Pest class selectors for tests running in subprocesses. */
     private const array SUBPROCESS_CONTRACTS = [
         'src/Container.php' => [
             'tests/Runtime/ContainerColdMutationContractTest.php' => 'P\\Tests\\Runtime\\ContainerColdMutationContractTest::',
@@ -36,26 +37,21 @@ final class MutationCoverage implements StartMutationGenerationSubscriber
         if ($path === '') {
             throw new RuntimeException('Pest did not provide a mutation coverage path.');
         }
-        $coverage = require $path;
-        if (!$coverage instanceof CodeCoverage) {
-            throw new RuntimeException('Pest did not produce a valid mutation coverage report.');
-        }
-
-        $data = $coverage->getData();
-        $lines = $data->lineCoverage();
-        // Keep measured coverage separate from worker selectors without retaining every test ID.
+        $report = (new Unserializer())->unserialize($path);
+        $data = $report['codeCoverage'];
+        $base = $report['basePath'] === '' ? '' : $report['basePath'] . DIRECTORY_SEPARATOR;
         $this->coveredLines = [];
-        foreach ($lines as $source => $file) {
-            foreach ($file as $line => $tests) {
-                if ($tests !== null && $tests !== []) {
-                    $this->coveredLines[$source][$line] = true;
+        foreach ($data->lineCoverage() as $file => $lines) {
+            foreach ($lines as $line => $hits) {
+                if ($hits !== null && $hits !== []) {
+                    $this->coveredLines[$base . $file][$line] = true;
                 }
             }
         }
-        unset($file, $tests);
-        $data->setLineCoverage(self::selectTestClasses($lines));
-        unset($lines);
-        (new PHP())->process($coverage, $path);
+
+        // Pest reads this temporary report to build filters for its workers.
+        self::selectTestClasses($data, $report['basePath']);
+        (new Serializer())->write($path, $report);
 
         // Coverage is complete; subsequent PHP processes only need to execute assertions.
         putenv('XDEBUG_MODE=off');
@@ -63,12 +59,7 @@ final class MutationCoverage implements StartMutationGenerationSubscriber
         $_ENV['XDEBUG_MODE'] = 'off';
     }
 
-    /**
-     * Builds worker selectors without changing which source lines were executed.
-     * @param array<string,array<int,list<string>|null>> $lines
-     * @return array<string,array<int,list<string>|null>>
-     */
-    public static function selectTestClasses(array $lines): array
+    public static function selectTestClasses(ProcessedCodeCoverageData $data, string $basePath): void
     {
         $root = dirname(__DIR__, 2);
         $registeredTests = [];
@@ -92,24 +83,34 @@ final class MutationCoverage implements StartMutationGenerationSubscriber
             }
         }
 
-        foreach ($lines as $source => &$file) {
-            foreach ($file as &$tests) {
-                if ($tests === null || $tests === []) {
+        $base = $basePath === '' ? '' : $basePath . DIRECTORY_SEPARATOR;
+        $selectors = [];
+        $indexes = [];
+        foreach ($data->testIds() as $index => $id) {
+            $name = str_contains($id, '::') ? explode('::', $id, 2)[0] . '::' : $id;
+            $indexes[$index] = $selectors[$name] ??= count($selectors);
+        }
+        $lines = $data->lineCoverage();
+        foreach ($lines as $file => &$byLine) {
+            foreach ($byLine as &$hits) {
+                if ($hits === null || $hits === []) {
                     continue;
                 }
-                // Whole classes retain every covering test without exceeding Windows process limits.
-                $tests = array_values(array_unique([
-                    ...array_map(static function (string $test): string {
-                        $separator = strpos($test, '::');
-                        return $separator === false ? $test : substr($test, 0, $separator + 2);
-                    }, $tests),
-                    ...($additional[$source] ?? []),
-                ]));
+                $selected = [];
+                foreach ($hits as $index => $_) {
+                    $selected[$indexes[$index]] = 1;
+                }
+                foreach ($additional[$base . $file] ?? [] as $class) {
+                    $selectors[$class] ??= count($selectors);
+                    $selected[$selectors[$class]] = 1;
+                }
+                $hits = $selected;
             }
-            unset($tests);
+            unset($hits);
         }
-        unset($file);
-        return $lines;
+        unset($byLine);
+        $data->setTestIds(array_flip($selectors));
+        $data->setLineCoverage($lines);
     }
 
     public function covers(Mutation $mutation): bool

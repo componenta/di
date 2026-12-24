@@ -183,7 +183,8 @@ test('covered mutations require a valid worker termination', function (string $s
     $container = Container::getInstance();
     $parentTelemetry = $container->get(TelemetryRepository::class);
     $telemetry = new TelemetryRepository();
-    $telemetry->initialTestSuiteDuration(0.0);
+    // Only the two deadline cases should race the five-second minimum on slow hosts.
+    $telemetry->initialTestSuiteDuration(in_array($scenario, ['timeout', 'retry-timeout'], true) ? 0.0 : 20.0);
     $container->add(TelemetryRepository::class, $telemetry);
     $directory = sys_get_temp_dir() . '/di-mutation-primary-' . bin2hex(random_bytes(8));
     $filesystem = new Filesystem();
@@ -271,7 +272,7 @@ test('covered mutations require a valid worker termination', function (string $s
                 'phpunit',
                 '--no-configuration',
                 '--no-coverage',
-                '--do-not-cache-result',
+                \Componenta\DI\Tests\Support\MutationRuntime::historyOption(false),
                 $argv[3],
             ]);
             \Pest\Mutate\Support\StreamWrapper::disable();

@@ -21,12 +21,6 @@ final class RequestParameter
     }
 
     /** @param array<string|int, mixed> $providedParameters */
-    public static function has(array $providedParameters): bool
-    {
-        return ($providedParameters[self::KEY] ?? null) instanceof ServerRequestInterface;
-    }
-
-    /** @param array<string|int, mixed> $providedParameters */
     public static function get(array $providedParameters): ?ServerRequestInterface
     {
         $request = $providedParameters[self::KEY] ?? null;

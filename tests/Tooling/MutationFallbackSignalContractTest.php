@@ -10,12 +10,17 @@ use Pest\Mutate\Mutation;
 use Pest\Mutate\MutationTest;
 use Pest\Mutate\Support\MutationTestResult;
 use Pest\Mutate\Support\StreamWrapper;
+use PHPUnit\Framework\Assert;
 use RuntimeException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\SplFileInfo;
 use Symfony\Component\Process\Process;
 
 test('signaled fallback workers leave diagnostics and abort the mutation run', function (string $phase): void {
+    if (PHP_OS_FAMILY === 'Windows') {
+        Assert::markTestSkipped('Process signals require a POSIX worker.');
+    }
+
     $mutationActive = getenv('PEST_MUTATION_TESTING') !== false;
     if ($mutationActive) {
         StreamWrapper::disable();
@@ -91,4 +96,4 @@ test('signaled fallback workers leave diagnostics and abort the mutation run', f
             StreamWrapper::enable();
         }
     }
-})->with(['control', 'parallel', 'direct'])->skip(PHP_OS_FAMILY === 'Windows', 'Process signals require a POSIX worker.');
+})->with(['control', 'parallel', 'direct']);

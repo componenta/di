@@ -25,6 +25,14 @@ Exception classes belong to `Componenta\DI\Exception`. `ExceptionInterface` exte
 
 `Container::make($entry)` is an object-creation API rather than a PSR-11 lookup. It can propagate an existing DI `NotFoundException` from a missing dependency without replacing its ID. Do not interpret every `NotFoundException` from `make()` as proof that the requested class or definition is absent. Inspect the exception and its cause.
 
+### Attribute sources
+
+When a required `#[Env]` key is absent, `ResolutionException` names the variable and identifies the parameter or the declaring property. A parameter failure includes the types of supplied and already resolved arguments. If a value is present but conversion fails, `getPrevious()` retains the conversion error. An attribute default applies only to an absent key.
+
+The standard container protects its `Config` and `Environment` snapshot. Build a container with the corrected snapshot. If you registered an `EnvHandler` with a separate PSR-11 source, the next resolution reads that source again.
+
+A missing `#[EntryId]` dependency follows the lookup and creation rules above. For example, if `get('client')` needs a missing `storage.primary`, the exception identifies `client` and its cause identifies `storage.primary`. Register the dependency with `set('storage.primary', $storage)` and retry. A failed eager creation leaves no shared client. For objects already returned by a deferred lookup, see [retrying initialization](../guide/lazy-objects.md).
+
 ## ResolutionException fields
 
 The public constructor accepts `$message`, optional `ParameterDiagnostic $parameter`, `PropertyDiagnostic $property`, and a `$previous` throwable. It also exposes detached scalar metadata: `parameterName`, `parameterPosition`, `parameterType`, `parameterContext`, `propertyName`, `propertyClass`, `propertyType`, `serviceId`, `providedParameterTypes`, `resolvedParameterTypes`, and `actualType`. These values do not retain the live request or target object.

@@ -37,6 +37,7 @@ final class EntryBindings
     /** @var array<string, DefinitionBinding> */
     private array $bindings = [];
     private readonly object $bindingOwner;
+    private readonly EntryParameters $emptyParameters;
     private bool $attached = false;
 
     public function __construct(self|EntryResolverInterface|DefinitionResolverInterface ...$providers)
@@ -84,6 +85,10 @@ final class EntryBindings
             }
         }
         $this->strategies = array_values($strategies);
+
+        // Prepare the shared empty arguments and load the capture path before
+        // an autoloader can rebind the first caller's argument slots.
+        $this->emptyParameters = ConstructionParameters::from([]);
     }
 
     public function hasBinding(string $id): bool
@@ -122,7 +127,12 @@ final class EntryBindings
             }
             $selected = $this->select($id) ?? throw NotFoundException::forService($id);
         }
-        return $this->resolveSelected($id, $selected, $params);
+        $result = $this->resolveSelected($id, $selected, $params);
+        // A standalone composite can receive filtered arguments without a container.
+        if ($params instanceof EntryParameters && is_object($result)) {
+            ConstructionParameters::provenance($params)?->recordForwarding($result);
+        }
+        return $result;
     }
 
     /** @param array<string|int, mixed>|EntryParameters $params */
@@ -142,7 +152,7 @@ final class EntryBindings
             );
         }
 
-        return $selected->resolve($id, ConstructionParameters::from($params));
+        return $selected->resolve($id, $params === [] ? $this->emptyParameters : ConstructionParameters::from($params));
     }
 
     /**

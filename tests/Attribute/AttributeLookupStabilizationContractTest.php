@@ -8,14 +8,17 @@ use Attribute;
 use Componenta\DI\Attribute\Composition\AttributeCompositionRuleInterface;
 use Componenta\DI\Attribute\Composition\AttributeDefinition;
 use Componenta\DI\Attribute\Composition\AttributeDefinitionRegistry;
+use Componenta\DI\Attribute\Composition\AttributePlanBuilder;
 use Componenta\DI\Attribute\Composition\AttributeSet;
 use Componenta\DI\Attribute\Composition\AttributeUsage;
 use Componenta\DI\Container;
+use Componenta\DI\Exception\AttributeCompositionException;
 use Componenta\DI\Exception\InvalidConfigurationException;
 use Componenta\DI\Resolver\Attribute\AttributeHandlerInterface;
 use Componenta\DI\Resolver\Entry\ObjectCreationContext;
 use Componenta\DI\Tests\Support\ContainerBuilder;
 use LogicException;
+use ReflectionClass;
 use Reflector;
 
 interface GenericMarker {}
@@ -164,6 +167,31 @@ test('a late declaration selects its definition registered during the current lo
         spl_autoload_unregister($loader);
     }
 });
+
+test('a late ambiguous declaration fails composition until an exact definition is registered', function (bool $targeted): void {
+    $target = fixture();
+    $reflection = new ReflectionClass($target['class']);
+    $registry = new AttributeDefinitionRegistry(targetedDiscovery: $targeted);
+    $registry->register(new AttributeDefinition(GenericMarker::class));
+    $registry->register(new AttributeDefinition(OtherGenericMarker::class));
+    $plans = new AttributePlanBuilder($registry);
+
+    expect($plans->build($reflection)->usages)->toBe([]);
+    class_alias(SpecificMarker::class, $target['attribute']);
+
+    try {
+        $plans->build($reflection);
+        \PHPUnit\Framework\Assert::fail('Neither inherited definition may win the tie.');
+    } catch (AttributeCompositionException $failure) {
+        expect($failure->getMessage())->toContain($target['attribute'], GenericMarker::class, OtherGenericMarker::class);
+    }
+
+    $exact = new AttributeDefinition(SpecificMarker::class);
+    $registry->register($exact);
+    $usages = $plans->build($reflection)->usages;
+    expect($usages)->toHaveCount(1)
+        ->and($usages[0]->definition)->toBe($exact);
+})->with(['default discovery' => false, 'targeted discovery' => true]);
 
 test('attribute lookup retains ambiguity when a later probe reveals two equally specific definitions', function (bool $warm): void {
     $target = fixture();

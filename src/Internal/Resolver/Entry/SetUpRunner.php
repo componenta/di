@@ -12,6 +12,7 @@ use Componenta\DI\Internal\AttributeCallbackInvoker;
 use Componenta\DI\Internal\ResolutionMetadata;
 use Componenta\DI\Internal\Resolver\Parameter\Request\MappedRequestContext;
 use Componenta\DI\Internal\Resolver\Parameter\Request\MappedRequestParameterSourceGuard;
+use Componenta\DI\Internal\Resolver\Parameter\Request\RequestParameter;
 use Componenta\DI\Resolver\Attribute\AttributeHandlerInterface;
 use Componenta\DI\Resolver\Entry\ObjectCreationContext;
 use Componenta\DI\Resolver\Entry\SetUp\SetUpValueUnwrapperInterface;
@@ -61,10 +62,21 @@ final class SetUpRunner implements AttributeHandlerInterface
             );
             $name = $method->getName();
             $check = null;
-            if ($provenance !== null && method_exists($entry, $name)) {
+            $beforeSetup = $this->resolutionParameters->beforeSetup($context);
+            $trackSources = $provenance !== null || $beforeSetup !== null || RequestParameter::get($parameters) !== null;
+            if ($trackSources && method_exists($entry, $name)) {
                 $selected = new ReflectionMethod($entry, $name);
-                $check = MappedRequestParameterSourceGuard::watchInvocation($selected, $provenance, $target->getName());
-                $this->callbackInvoker->invokeMappedMethod($entry, $selected, $parameters, $provenance);
+                if ($provenance !== null) {
+                    $check = MappedRequestParameterSourceGuard::watchInvocation($selected, $provenance, $target->getName());
+                }
+                $this->callbackInvoker->invokeMappedMethod(
+                    $entry,
+                    $selected,
+                    $parameters,
+                    $provenance,
+                    $check,
+                    $beforeSetup,
+                );
             } else {
                 $this->callableInvoker->call([$entry, $name], $parameters);
             }
@@ -151,7 +163,9 @@ final class SetUpRunner implements AttributeHandlerInterface
             $entry,
             $provided,
             $owner,
+            beforeInvocation: $this->resolutionParameters->beforeSetup($context),
             provenance: $provenance,
+            sourceCheck: $check,
         );
         return $check;
     }

@@ -12,6 +12,8 @@ use Componenta\DI\Internal\Resolver\Parameter\ParameterContextScope;
 use ReflectionParameter;
 use Throwable;
 
+use function Componenta\DI\Internal\snapshot_argument_slots;
+
 /** Arguments visible to resolvers during one invocation. */
 final class ParameterResolutionContext extends ParameterContextScope
 {
@@ -37,8 +39,8 @@ final class ParameterResolutionContext extends ParameterContextScope
      */
     public function __construct(array $provided = [], array $resolved = [])
     {
-        $this->suppliedArguments = ResolutionMetadata::invocationSlots($provided);
-        $this->resolvedArguments = ResolutionMetadata::invocationSlots($resolved);
+        $this->suppliedArguments = snapshot_argument_slots($provided);
+        $this->resolvedArguments = snapshot_argument_slots($resolved);
     }
 
     /**

@@ -9,6 +9,9 @@ use Componenta\DI\Definition\DefinitionInterface;
 use Componenta\DI\Internal\MutationRetirement;
 use Componenta\DI\Resolver\Entry\EntryParameters;
 use Componenta\DI\Resolver\Entry\EntryResolverInterface;
+use Componenta\DI\Resolver\Entry\FactoryResolver;
+use Componenta\DI\Resolver\Entry\InvokableResolver;
+use Componenta\DI\Resolver\Entry\ReflectionResolver;
 
 /**
  * Resolves and publishes entries through one attached composite.
@@ -58,8 +61,18 @@ final readonly class AttachedEntryBindings
         return $this->resolver->select($id, $hasSharedValue);
     }
 
-    public function resolveSelectedShared(string $id, DefinitionBinding|EntryResolverInterface $selected): mixed
+    public function resolveSelectedShared(string $id, DefinitionBinding|EntryResolverInterface $selected, string $requestedId): mixed
     {
+        if ($selected instanceof ReflectionResolver) {
+            // Reflection can also change the spelling of a direct class ID.
+            return $selected->resolve($id, ConstructionParameters::forLookup($requestedId));
+        }
+        if ($requestedId !== $id && $selected instanceof DefinitionBinding) {
+            $strategy = $selected->strategy;
+            if ($strategy instanceof FactoryResolver || $strategy instanceof InvokableResolver) {
+                return $strategy->resolveDefinition($id, $selected->definition, requestedId: $requestedId);
+            }
+        }
         return $this->resolver->resolveSelected($id, $selected, []);
     }
 

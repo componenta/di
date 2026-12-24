@@ -23,7 +23,9 @@ $result = $container->call($handler, [
 ]);
 ```
 
-Attributes that expose `cast` may use a named caster supplied by Componenta Caster. `PayloadParam` also accepts `ConfigPath` to access nested body values; `UploadedFile` supports dot-separated file paths.
+For a single value extracted by a `CastableInterface` attribute, the handler reads `$cast` once after extraction. A `null` name skips casting. Otherwise the handler asks Componenta Caster for that name. If the caster is missing, resolution fails before the target is called.
+
+`PayloadParam` also accepts `ConfigPath` to access nested body values. `UploadedFile` supports dot-separated file paths.
 
 ## Map into a DTO or array
 
@@ -89,7 +91,23 @@ If nonempty `attributes` or `files` selections are provided without their source
 - `attributes`, `files`: select named request attributes/uploaded files in addition to the chosen primary sources; `[MapRequest::ALL]` selects all in that source. A wildcard cannot be combined with other names.
 - `afterMap`: optional `Closure` receiving the whole mapped array and DI-resolved extra parameters; must return an array.
 
-Processing order is: **source extraction and conflict handling → validation of raw data for a class-typed DTO (when a validation provider exists) → mapping/renaming → casting → defaults → sorting → exclusion → optional `afterMap` → DTO creation**. The source-conflict rules of explicit DI attributes are checked before data is given to the DTO constructor and after relevant late discoveries. Side effects from callbacks that already ran are not rolled back.
+Mapping follows this order. **Source extraction and conflict handling → validation of raw data for a class-typed DTO (when a validation provider exists) → mapping/renaming → casting → defaults → sorting → exclusion → optional `afterMap` → DTO creation**.
+
+An explicit source on a DTO constructor parameter can conflict with a mapped key. DI checks before handing data to the constructor. Loading a dependency, creating an attribute or resolving a later argument can reveal a previously unknown source. If that happens, DI raises `RequestParameterSourceConflictException` before the next handler receives the conflicting DTO or the container returns the constructed object. Side effects of completed callbacks and constructors remain.
+
+For an interface or abstract class, DI checks the constructors of both the declared type and the selected implementation, even if they load together. DI rechecks sources after resolving arguments for a constructor or setup method and before invoking property and class attribute handlers. These checks cover `NoConstructor`, aliases and `ClassDefinition`. Lazy objects and proxies keep the checks when initialization starts after `call()` returns.
+
+A factory or entry resolver can remove fields with `EntryParameters::without()` before passing the result to `ObjectPipeline::create()`, `ReflectionResolver::resolve()` or `forwardTo()`. DI checks the fields that remain on the selected object. Chaining several calls to `without()` does not validate intermediate sets. A conflict already known when mapping starts still prevents the factory from running.
+
+DI checks deferred arguments on first use, even when a factory reads a lazy object or proxy before returning it. The `resolveParameters` supplier can return filtered `EntryParameters` or an array. For an array, DI tracks only the request field names still present. The check itself never calls the supplier early.
+
+When a service provides a factory method, DI checks again after resolving the service and before calling the method. For properties, DI checks sources on the object and its nested DTOs after preparing each `Transform` or `Cast` handler, including when a default applies. DI also checks before writing a property, before calling `configure` and when releasing temporary arguments during deferred initialization. The checks respect field overrides and cover the constructors of both the declared and concrete types.
+
+`ClassDefinition` keeps constructor attribute handlers disabled. Extra named fields passed to a variadic constructor retain their keys. DI excludes the request object it carries for nested attributes. If the transformed data includes a field named `ServerRequestInterface::class`, the constructor receives that field's value. The field takes precedence over a configured value, so DI skips any reference configured for the same key.
+
+These checks follow nested DTOs supplied to the constructor or a `SetUp` method or callback, even when you create the outer object with `make()` and map only the nested DTO. After resolving each setup step's arguments, DI rechecks previously mapped DTOs before calling the method or callback.
+
+The checks also apply when `Transform` initializes a lazy object or proxy and returns the same instance. The check itself does not force initialization. If `Transform` returns an independent replacement, later arguments no longer trigger checks for the discarded instance.
 
 For DTOs, keys must be named strings before and after transformation. A target containing an `array` type arm receives an array; otherwise mapping to a class requires at most one class/interface name in its declared type. A parameter declared as `array` receives the mapped array without DTO construction. The mapper uses the standard `FactoryInterface::make()` construction route for DTOs, with no automatic validation when no validator is registered.
 

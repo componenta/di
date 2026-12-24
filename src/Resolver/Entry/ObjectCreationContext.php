@@ -14,6 +14,8 @@ use Componenta\DI\Internal\Resolver\Entry\ObjectCreationAttempt;
 use Componenta\DI\Internal\Resolver\Entry\ObjectCreationScope;
 use Componenta\DI\Object\CreationStrategy;
 use Componenta\DI\Resolver\Attribute\AttributePhase;
+use Componenta\DI\Resolver\TypeHints;
+use Componenta\Reflection\ReflectorSnapshot;
 use Fiber;
 use LogicException;
 use PropertyHookType;
@@ -23,13 +25,15 @@ use ReflectionProperty;
 use Throwable;
 use WeakReference;
 
+use function Componenta\DI\Internal\snapshot_argument_slots;
+
 /** Mutable state owned by exactly one object-creation attempt. */
 final class ObjectCreationContext extends ObjectCreationScope
 {
     /** @var (Closure(self,object):void)|null */
     private static ?Closure $initializeAttempt = null;
 
-    /** @var (Closure(self,array<string|int,mixed>|(Closure():array<string|int,mixed>)|null):ObjectCreationAttempt)|null */
+    /** @var (Closure(self,(Closure():array<string|int,mixed>)|null):ObjectCreationAttempt)|null */
     private static ?Closure $retryAttempt = null;
     /** @var (Closure(self $context,string $name,mixed &$value):bool)|null */
     private static ?Closure $readAttemptParameter = null;
@@ -50,7 +54,10 @@ final class ObjectCreationContext extends ObjectCreationScope
     }
 
     public private(set) bool $constructorEnabled = true;
-    public private(set) CreationStrategy $strategy = CreationStrategy::Eager;
+    private ?CreationStrategy $selectedStrategy = null;
+    public CreationStrategy $strategy {
+        get => $this->selectedStrategy ?? CreationStrategy::Eager;
+    }
     public private(set) ?object $entry = null;
 
     /** @var array<string|int,mixed> */
@@ -62,11 +69,13 @@ final class ObjectCreationContext extends ObjectCreationScope
     private array|Closure $parameterValues;
     /** @var (Closure(self):void)|null */
     private ?Closure $beforeParameterRead = null;
+    /** @var (Closure(self):void)|null */
+    private ?Closure $checkHandlerSources = null;
 
     /** @var array<string,true> */
     private array $claimedProperties = [];
 
-    /** @var array<string,array{value?:mixed}> */
+    /** @var array<string,array{value?:mixed,cast?:true}> */
     private array $pendingPropertyWrites = [];
 
     /**
@@ -81,7 +90,7 @@ final class ObjectCreationContext extends ObjectCreationScope
         $this->declaration = ReflectionSnapshot::forConstruction($class);
         $this->parameterValues = $parameters instanceof Closure
             ? $parameters
-            : ResolutionMetadata::invocationSlots($parameters);
+            : snapshot_argument_slots($parameters);
         $this->constructorOwner = self::executionOwner();
     }
 
@@ -108,7 +117,7 @@ final class ObjectCreationContext extends ObjectCreationScope
             self::$initializeAttempt ??= static function (self $context, object $entry): void {
                 $context->initialize($entry);
             },
-            self::$retryAttempt ??= static fn(self $context, array|Closure|null $parameters): ObjectCreationAttempt
+            self::$retryAttempt ??= static fn(self $context, ?Closure $parameters): ObjectCreationAttempt
                 => self::owned($context->freshAttempt($parameters)),
             self::$readAttemptParameter ??= static fn(self $context, string $name, mixed &$value): bool
                 => $context->findLiteralParameter($name, $value),
@@ -118,10 +127,10 @@ final class ObjectCreationContext extends ObjectCreationScope
     /** @return array<string|int,mixed> */
     private function readParameterValues(): array
     {
-        $this->assertParametersReadable();
+        $this->assertParametersReadable(resolvedOnly: false);
         $parameters = $this->parameterValues;
         if ($parameters instanceof Closure) {
-            $parameters = ResolutionMetadata::invocationSlots($parameters());
+            $parameters = snapshot_argument_slots($parameters());
             $this->parameterValues = $parameters;
         }
 
@@ -149,9 +158,18 @@ final class ObjectCreationContext extends ObjectCreationScope
         return true;
     }
 
-    protected function assertParametersReadable(): void
+    protected function assertParametersReadable(bool $resolvedOnly): void
     {
+        // A nested DTO can acquire a source even if this property uses no
+        // arguments of its own. Never force an unread supplier for this check.
+        if ($resolvedOnly) {
+            $this->checkHandlerSources?->__invoke($this);
+        }
         if ($this->parameterValues instanceof Closure) {
+            // A provider can supply a property without ever using the argument supplier.
+            if ($resolvedOnly) {
+                return;
+            }
             if ($this->entry === null) {
                 $this->assertConstructorPolicyOpen();
             } else {
@@ -164,9 +182,10 @@ final class ObjectCreationContext extends ObjectCreationScope
     /**
      * @template T
      * @param Closure():T $dispatch
+     * @param (Closure(self):void)|null $checkSources
      * @return T
      */
-    protected function runPhase(AttributePhase $phase, Closure $dispatch): mixed
+    protected function runPhase(AttributePhase $phase, Closure $dispatch, ?Closure $checkSources): mixed
     {
         if ($phase === AttributePhase::Both) {
             throw new LogicException('Object creation requires a single phase.');
@@ -185,9 +204,11 @@ final class ObjectCreationContext extends ObjectCreationScope
         }
 
         $this->processingPhase = true;
+        $this->checkHandlerSources = $checkSources;
         try {
             return $dispatch();
         } finally {
+            $this->checkHandlerSources = null;
             $this->processingPhase = false;
             if ($before) {
                 $this->constructorPolicyLocked = true;
@@ -206,21 +227,10 @@ final class ObjectCreationContext extends ObjectCreationScope
     public function selectStrategy(CreationStrategy $strategy): void
     {
         $this->assertConstructorPolicyOpen();
-        if ($strategy === CreationStrategy::Eager) {
-            if ($this->strategy !== CreationStrategy::Eager) {
-                throw $this->conflictingStrategy($strategy);
-            }
-            return;
-        }
-
-        if ($this->strategy === CreationStrategy::Eager) {
-            $this->strategy = $strategy;
-            return;
-        }
-
-        if ($this->strategy !== $strategy) {
+        if ($this->selectedStrategy !== null && $this->selectedStrategy !== $strategy) {
             throw $this->conflictingStrategy($strategy);
         }
+        $this->selectedStrategy = $strategy;
     }
 
     private function assertConstructorPolicyOpen(): void
@@ -255,14 +265,12 @@ final class ObjectCreationContext extends ObjectCreationScope
         }
     }
 
-    /** @param array<string|int,mixed>|(Closure():array<string|int,mixed>)|null $parameters */
-    private function freshAttempt(array|Closure|null $parameters): self
+    /** @param (Closure():array<string|int,mixed>)|null $parameters */
+    private function freshAttempt(?Closure $parameters): self
     {
         $attempt = clone $this;
         if ($parameters !== null) {
-            $attempt->parameterValues = $parameters instanceof Closure
-                ? $parameters
-                : ResolutionMetadata::invocationSlots($parameters);
+            $attempt->parameterValues = $parameters;
         }
         $attempt->entry = null;
         $attempt->propertyOwner = null;
@@ -306,23 +314,23 @@ final class ObjectCreationContext extends ObjectCreationScope
             ));
         }
 
-        $key = $this->propertyKey($property);
-        if ($property->isStatic()) {
+        $key = $this->propertyKey($property, $effective);
+        if ($effective->isStatic()) {
             throw ResolutionException::forProperty(
                 $property,
                 reason: 'static properties are not supported by DI property handlers',
             );
         }
 
-        if ($property->isVirtual() && !$property->hasHook(PropertyHookType::Set)) {
+        if ($effective->isVirtual() && !$effective->hasHook(PropertyHookType::Set)) {
             throw ResolutionException::forProperty(
                 $property,
                 reason: 'virtual properties without a set hook are not writable by DI property handlers',
             );
         }
 
-        if ((!$allowPromoted && $property->isPromoted() && $this->constructorEnabled)
-            || ($property->isReadOnly() && $property->isInitialized($this->entry))
+        if ((!$allowPromoted && $this->constructorEnabled && $this->isPromotedProperty($effective))
+            || ($effective->isReadOnly() && $effective->isInitialized($this->entry))
         ) {
             return false;
         }
@@ -333,6 +341,26 @@ final class ObjectCreationContext extends ObjectCreationScope
 
         $this->claimedProperties[$key] = true;
         return true;
+    }
+
+    private function isPromotedProperty(ReflectionProperty $property): bool
+    {
+        if ($property->isPromoted()) {
+            return true;
+        }
+
+        // A child can redeclare the slot without redeclaring the constructor that fills it.
+        $owner = $this->declaration->getConstructor()?->getDeclaringClass();
+        if ($owner === null || $owner->getName() === $this->declaration->getName() || $property->isPrivate()) {
+            return false;
+        }
+        [, $name] = self::nativeProperty($property);
+        if (!$owner->hasProperty($name)) {
+            return false;
+        }
+        $promoted = $owner->getProperty($name);
+        return $promoted->isPromoted() && !$promoted->isPrivate()
+            && $promoted->getDeclaringClass()->getName() === $owner->getName();
     }
 
     public function propertyClaimed(ReflectionProperty $property): bool
@@ -371,7 +399,7 @@ final class ObjectCreationContext extends ObjectCreationScope
             $writer = $declaration === null || ReflectionSnapshot::sameDeclaration($property, $declaration)
                 ? $property
                 : $declaration;
-            $this->writeProperty($writer, $pending['value']);
+            $this->assignProperty($writer, $pending['value'], isset($pending['cast']));
         }
     }
 
@@ -383,13 +411,14 @@ final class ObjectCreationContext extends ObjectCreationScope
             $this->declaration->getName(),
         ));
 
-        $pending = $this->pendingPropertyWrites[$this->propertyKey($property)] ?? [];
+        $key = $this->propertyKey($property, $effective);
+        $pending = $this->pendingPropertyWrites[$key] ?? [];
         if (array_key_exists('value', $pending)) {
             $this->assertPropertyWritesOpen();
             return $pending['value'];
         }
 
-        if ($property->isVirtual() && !$property->hasHook(PropertyHookType::Get)) {
+        if ($effective->isVirtual() && !$effective->hasHook(PropertyHookType::Get)) {
             throw ResolutionException::forProperty(
                 $property,
                 reason: 'write-only virtual properties cannot be read by DI property handlers',
@@ -397,15 +426,20 @@ final class ObjectCreationContext extends ObjectCreationScope
         }
 
         // A getter can compute a value before its backing slot is initialized.
-        return $property->isInitialized($entry) || $property->hasHook(PropertyHookType::Get)
+        return $effective->isInitialized($entry) || $effective->hasHook(PropertyHookType::Get)
             ? $property->getValue($entry)
             : null;
     }
 
     public function writeProperty(ReflectionProperty $property, mixed $value): void
     {
+        $this->assignProperty($property, $value, fromCast: false);
+    }
+
+    protected function assignProperty(ReflectionProperty $property, mixed $value, bool $fromCast): void
+    {
         $this->assertPropertyWritesOpen();
-        $key = $this->propertyKey($property);
+        $key = $this->propertyKey($property, $effective);
         if (!isset($this->claimedProperties[$key])) {
             throw new LogicException(sprintf(
                 'Property "%s::$%s" must be claimed before it is written.',
@@ -422,10 +456,26 @@ final class ObjectCreationContext extends ObjectCreationScope
 
         if (isset($this->pendingPropertyWrites[$key])) {
             $this->pendingPropertyWrites[$key]['value'] = $value;
+            if ($fromCast) {
+                $this->pendingPropertyWrites[$key]['cast'] = true;
+            }
             return;
         }
 
         try {
+            // Validate only the final value. Reflection can silently coerce "false" to true.
+            if ($fromCast) {
+                if ($effective::class !== ReflectionProperty::class) {
+                    $effective = ReflectorSnapshot::propertyDeclaration($effective) ?? $effective;
+                }
+                $type = $effective->getSettableType();
+                if (!TypeHints::matches($type, $value, $effective->getDeclaringClass())) {
+                    throw ResolutionException::forProperty(
+                        $property,
+                        reason: sprintf('final value after #[Cast] has type %s, expected %s', get_debug_type($value), $type),
+                    );
+                }
+            }
             $writer = $property;
             if ($property::class !== ReflectionProperty::class
                 && $property->isPrivateSet()
@@ -436,6 +486,8 @@ final class ObjectCreationContext extends ObjectCreationScope
                 [$owner, $name] = self::nativeProperty($property);
                 $writer = $owner->getProperty($name);
             }
+            // A class handler can write directly, bypassing a pending transformation.
+            $this->assertParametersReadable(resolvedOnly: true);
             $writer->setValue($entry, $value);
         } catch (ExceptionInterface $e) {
             throw $e;
@@ -456,13 +508,24 @@ final class ObjectCreationContext extends ObjectCreationScope
         ));
     }
 
-    private function propertyKey(ReflectionProperty $property): string
+    /** @param-out ReflectionProperty $effective */
+    private function propertyKey(ReflectionProperty $property, ?ReflectionProperty &$effective = null): string
     {
         // Native setValue() can write a same-named public property on an unrelated object.
         [$declaringClass, $name] = self::nativeProperty($property);
         $owner = $declaringClass->getName();
-        if (!is_a($this->entry ?? $this->declaration->getName(), $owner, true)) {
+        $class = $this->entry === null ? $this->declaration->getName() : $this->entry::class;
+        if (!is_a($class, $owner, true)) {
             throw new LogicException(sprintf('Property "%s::$%s" does not belong to this creation context.', $owner, $name));
+        }
+        $effective = $property;
+        // A redeclared non-private instance property shares its slot with the parent.
+        if ($owner !== $class) {
+            $native = $property::class === ReflectionProperty::class ? $property : $declaringClass->getProperty($name);
+            if (!$native->isPrivate() && !$native->isStatic() && $native->isDefault()) {
+                $effective = new ReflectionProperty($class, $name);
+                $owner = $effective->getDeclaringClass()->getName();
+            }
         }
         return $owner . "\0" . $name;
     }

@@ -28,32 +28,65 @@ final class MappedRequestParameterSourceGuard
     private static array $sourceCache = [];
 
     /**
-     * @param class-string $dtoClass
-     * @param array<string|int,mixed> $data
+     * Keep the first check and the selection of pending declarations together.
+     * An intervening autoload could otherwise reveal an already loaded source.
+     * @param class-string $class
+     * @return (Closure():void)|null
      */
-    public static function assertNoConflicts(string $dtoClass, array $data): void
+    public static function checkAndWatchClass(string $class, MappedRequestContext $provenance, bool $autoload = true): ?Closure
     {
-        if ($data === []) {
-            return;
-        }
-        foreach (self::bindings($dtoClass) as $binding) {
-            foreach ($binding['keys'] as $key) {
-                if (array_key_exists($key, $data)) {
-                    self::throwConflict($dtoClass, $binding, $key);
-                }
-            }
-        }
+        self::assertClassNoConflicts($class, $provenance, $autoload);
+        return self::watchMappedClass($class, $provenance);
     }
 
     /**
+     * A factory can narrow the same arguments several times before using them.
+     * Keep only names until a consumer chooses a particular set of fields.
      * @param class-string $class
+     * @return Closure():void
      */
-    public static function assertClassNoConflicts(string $class, ?MappedRequestContext $provenance): void
+    public static function deferredClassCheck(string $class, MappedRequestContext $provenance, bool $autoload): Closure
+    {
+        $fields = $provenance->namesOnly();
+        return static function () use ($class, $fields, $autoload): void {
+            /** @var false|(Closure():void)|null $check */
+            static $check = false;
+            if ($check === false) {
+                if (!class_exists($class, false) && !interface_exists($class, false)) {
+                    return;
+                }
+                $check = self::checkAndWatchClass($class, $fields, $autoload);
+            }
+            $check?->__invoke();
+        };
+    }
+
+    /**
+     * A lazy object or an explicit factory can return before the container
+     * observes any constructor arguments. Watch only unresolved declarations.
+     * @param class-string $class
+     * @return (Closure():void)|null
+     */
+    public static function watchMappedClass(string $class, MappedRequestContext $provenance): ?Closure
+    {
+        if (isset(self::$sourceCache[$class])) {
+            return null;
+        }
+        if (!class_exists($class, false) && !interface_exists($class, false)) {
+            // An alias target may load its contract. Do not retry the missing type's loader.
+            return self::deferredClassCheck($class, $provenance, autoload: true);
+        }
+        $constructor = new ReflectionClass($class)->getConstructor();
+        return $constructor === null ? null : self::watchInvocation($constructor, $provenance, $class);
+    }
+
+    /** @param class-string $class */
+    public static function assertClassNoConflicts(string $class, ?MappedRequestContext $provenance, bool $autoload = true): void
     {
         if ($provenance === null) {
             return;
         }
-        foreach (self::bindings($class) as $binding) {
+        foreach (self::bindings($class, $autoload) as $binding) {
             foreach ($binding['keys'] as $key) {
                 if ($provenance->contains($key)) {
                     self::throwConflict($class, $binding, $key);
@@ -141,13 +174,6 @@ final class MappedRequestParameterSourceGuard
         }
     }
 
-    public static function supportsTarget(ParameterTarget $target): bool
-    {
-        $complete = true;
-        return self::targetBinding($target, $complete, true) !== null
-            || (!$complete && self::targetBinding($target, $complete, false) !== null);
-    }
-
     /**
      * Retains only unresolved declarations whose parameter keys were mapped.
      *
@@ -210,9 +236,9 @@ final class MappedRequestParameterSourceGuard
      * @param class-string $class
      * @return list<array{parameter:string,source:class-string,keys:list<string>}>
      */
-    public static function bindings(string $class): array
+    public static function bindings(string $class, bool $autoload = true): array
     {
-        if (!class_exists($class) && !interface_exists($class) && !class_exists($class, false)) {
+        if (!class_exists($class, $autoload) && !interface_exists($class, $autoload) && !class_exists($class, false)) {
             return [];
         }
         if (array_key_exists($class, self::$sourceCache)) {
@@ -226,14 +252,14 @@ final class MappedRequestParameterSourceGuard
             return self::$sourceCache[$class] = [];
         }
 
-        foreach ([true, false] as $autoload) {
+        foreach ($autoload ? [true, false] : [false] as $discover) {
             /** @var list<array{parameter:string,source:class-string,keys:list<string>}> $bindings */
             $bindings = [];
             $complete = true;
             foreach ($constructor->getParameters() as $parameter) {
                 /** @var list<class-string> $typeNames */
                 $typeNames = TypeHints::classNames($parameter->getType(), $parameter->getDeclaringClass());
-                $source = self::declaredSource($parameter, $complete, $autoload);
+                $source = self::declaredSource($parameter, $complete, $discover);
                 if ($source !== null) {
                     $bindings[] = self::binding($parameter->getName(), $source, $typeNames);
                 }

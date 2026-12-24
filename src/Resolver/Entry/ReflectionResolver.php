@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Componenta\DI\Resolver\Entry;
 
 use Componenta\DI\Exception\NotFoundException;
+use Componenta\DI\Internal\Resolver\Entry\ConstructionParameters;
 use Componenta\DI\Object\ObjectPipeline;
 use ReflectionClass;
 
@@ -31,6 +32,10 @@ final class ReflectionResolver implements EntryResolverInterface
     /** @param array<string|int, mixed>|EntryParameters $params */
     public function resolve(string $id, array|EntryParameters $params = []): object
     {
+        if (is_array($params) && $params !== []) {
+            $params = ConstructionParameters::from($params);
+        }
+
         $class = $this->candidate($id);
         if ($class === null || !$this->objects->canCreate($class)) {
             throw NotFoundException::forService($id);

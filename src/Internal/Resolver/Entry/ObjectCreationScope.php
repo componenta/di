@@ -24,15 +24,18 @@ abstract class ObjectCreationScope
     /**
      * @template T
      * @param Closure():T $dispatch
+     * @param (Closure(ObjectCreationContext):void)|null $checkSources
      * @return T
      */
-    abstract protected function runPhase(AttributePhase $phase, Closure $dispatch): mixed;
+    abstract protected function runPhase(AttributePhase $phase, Closure $dispatch, ?Closure $checkSources): mixed;
 
     abstract protected function findParameter(string $name, mixed &$value): bool;
 
-    abstract protected function assertParametersReadable(): void;
+    abstract protected function assertParametersReadable(bool $resolvedOnly): void;
 
     abstract protected function assertPropertyWritesOpen(): void;
+
+    abstract protected function assignProperty(ReflectionProperty $property, mixed $value, bool $fromCast): void;
 
     /** @param Closure():void $resolve */
     abstract protected function resolveProperty(ReflectionProperty $property, Closure $resolve, ?ReflectionProperty $declaration): void;

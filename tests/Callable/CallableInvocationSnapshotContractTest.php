@@ -9,6 +9,8 @@ use Componenta\DI\CallableResolver;
 use Componenta\DI\Exception\InvalidCallableException;
 use Componenta\DI\Tests\Support\ContainerBuilder;
 
+use function Componenta\DI\Tests\Support\runContainerFixture;
+
 final class Target
 {
     public function __construct(public string $label) {}
@@ -65,6 +67,15 @@ final class StaticTarget
         return 'alternate';
     }
 }
+
+test('the first callable selection snapshots the supplied method before any autoload', function (string $operation): void {
+    expect(runContainerFixture('CallableCold.php', $operation, 'container'))->toBe(['original', 'replacement']);
+})->with(['call', 'resolve']);
+
+test('the first qualified call preserves the method and reports its native deprecation once', function (): void {
+    expect(runContainerFixture('CallableCold.php', 'qualified', 'container'))
+        ->toBe([['original', [E_DEPRECATED]], 'replacement']);
+});
 
 test('explicit callable routing is captured before callable validation can autoload application code', function (): void {
     $requested = __NAMESPACE__ . '\\AutoloadedTarget_' . bin2hex(random_bytes(5));

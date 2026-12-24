@@ -58,7 +58,7 @@ class CallableResolver implements CallableResolverInterface
     }
 
     /**
-     * The executor uses this path only for the exact built-in resolver.
+     * The executor passes a string or an already detached qualified pair.
      *
      * @param string|array<array-key,mixed> $callable
      * @return array{callable,array<array-key,mixed>|null}
@@ -71,7 +71,6 @@ class CallableResolver implements CallableResolverInterface
             if (is_string($callable)) {
                 $resolved = $this->selectString($callable, true, $qualified);
             } else {
-                $callable = CallableInspector::snapshot($callable);
                 $resolved = self::validateCandidate($callable, true, $qualified, deferAbstractDispatch: true)
                     ?? $this->selectArray($callable, true, $qualified);
             }

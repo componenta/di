@@ -9,15 +9,19 @@
 | `DefinitionResolverInterface` | `supportsDefinition(DefinitionInterface $definition): bool`; `validateDefinition(string $id, DefinitionInterface $definition): DefinitionInterface`; `resolveDefinition(string $id, DefinitionInterface $validated, array $params = []): mixed` | Определение поддерживаемых видов описаний, их проверка и исполнение без собственной таблицы регистраций. |
 | `EntryResolverInterface` | `can(string $id): bool`; `resolve(string $id, EntryParameters $params): mixed` | Дополнительный поиск значения по идентификатору. |
 | `CompositeResolver` | `__construct(EntryResolverInterface\|DefinitionResolverInterface ...$providers)`; `can(string $id): bool`; `resolve(string $id, array\|EntryParameters $params = []): mixed`; `setDefinition(string $id, DefinitionInterface $definition): void` | Объединение явных определений и последовательных способов поиска; хранение привязок. |
-| `FactoryResolver` | `__construct(ContainerInterface $container, ProxyFactoryInterface $proxyFactory)`; методы `DefinitionResolverInterface` | Исполнение фабрик и описаний `ClassDefinition`. |
-| `InvokableResolver` | Методы `DefinitionResolverInterface`; конструктор без аргументов | Создание `InvokableDefinition` вызовом конструктора без переданных аргументов. |
+| `FactoryResolver` | `__construct(ContainerInterface $container, ProxyFactoryInterface $proxyFactory)` и методы стратегии, включая `resolveDefinition(string $id, DefinitionInterface $validated, array $params = [], ?string $requestedId = null): mixed` | Исполнение фабрик и описаний `ClassDefinition`. |
+| `InvokableResolver` | Конструктор без аргументов. Методы стратегии, включая `resolveDefinition(string $id, DefinitionInterface $validated, array $params = [], ?string $requestedId = null): object` | Создание `InvokableDefinition` вызовом конструктора без переданных аргументов. |
 | `ReflectionResolver` | `__construct(ObjectPipeline $objects, array $excluded = [])`; `can(string $id): bool`; `resolve(string $id, array\|EntryParameters $params = []): object` | Создание допустимых конкретных классов без явной регистрации. |
 | `EntryParametersFactoryInterface` | Наследует `FactoryInterface`; `makeEntry(string $entry, EntryParameters $parameters): object` | Получение аргументов создания вместе со сведениями об их происхождении. |
 | `EntryParameters` | Свойство для чтения `$values`; `without(string\|int $key): self`; `forwardTo(FactoryInterface $factory, string $entry): object` | Представление и передача аргументов одной операции создания. |
 
+При обращении по псевдониму через `get()` контейнер передаёт исходное имя в `$requestedId` у `FactoryResolver` и `InvokableResolver`. Если сторонний компонент PSR-11 сообщает об отсутствующей зависимости, в диагностике будет это имя. Другие ошибки сохраняют свою диагностику. Пользовательские стратегии по-прежнему получают имя регистрации через `DefinitionResolverInterface`.
+
 `CompositeResolver` использует поставщиков в указанном порядке. Стратегия явного определения выбирается по заявленной поддержке, поэтому ошибка её проверки не означает автоматической попытки другой подходящей стратегии. После присоединения составного обработчика к контейнеру новые записи следует добавлять через `Container::set()`.
 
 Объекты `EntryParameters` создаёт механизм DI; его унаследованный конструктор не открыт для прикладного кода. `without()` возвращает набор без указанного ключа, не изменяя исходный объект. `forwardTo()` сохраняет сведения об источниках HTTP-полей для контейнера или реализации `EntryParametersFactoryInterface`; обычная фабрика получает аргументы через `make()`.
+
+`ReflectionResolver::resolve()` считывает аргументы конструктора до поиска класса. Если при выборе резервного обработчика в контейнере появится `ClassDefinition`, конструктор получит исходные значения. Явно заданная фабрика по-прежнему получает ссылки вызывающего кода.
 
 ## Контекст создания и вспомогательные классы
 
@@ -37,7 +41,15 @@ readProperty(ReflectionProperty $property): mixed;
 writeProperty(ReflectionProperty $property, mixed $value): void;
 ```
 
-Контекст принадлежит одной попытке создания; управлять его жизненным циклом должен контейнер. Обработчики обязаны учитывать этап выполнения, владение свойствами и порядок вызова конструктора. Сохранять контекст для последующих операций не следует.
+Контейнер передаёт обработчикам контекст одной попытки создания объекта. До создания экземпляра можно отключить конструктор или выбрать стратегию. По умолчанию `$strategy` возвращает `Eager`, и выбор остаётся открытым. Первый вызов `selectStrategy()` закрепляет стратегию, включая явно выбранную `Eager`. Тот же выбор можно повторить. Выбор разных стратегий в любом порядке вызывает `InvalidConfigurationException`.
+
+После создания экземпляра запросите право записи через `claimProperty()`. Если потомок переобъявил неприватное свойство экземпляра, оба объявления относятся к одному полю. Доступные методы чтения и записи определяет реализация в создаваемом классе. Приватное свойство родителя остаётся отдельным. Пока работают обработчики одного свойства, `readProperty()` видит его промежуточное значение. При ошибке обработчика контейнер отбрасывает это значение.
+
+При включённом конструкторе `claimProperty()` пропускает свойства, объявленные через его параметры, если не передать `allowPromoted: true`. Это правило действует и при переобъявлении поля в потомке, когда его по-прежнему заполняет унаследованный конструктор через одноимённый параметр. Отключение конструктора снимает это ограничение. Уже инициализированное свойство `readonly` остаётся недоступным для записи. Для следующей попытки нужен новый контекст.
+
+При прямом вызове `ObjectPipeline::create()`, `InstanceCreator::create()` или `InstanceCreator::initialize()` заданные значения фиксируются до загрузки метаданных конструктора. Отложенный поставщик запускается по требованию. Рекурсивное чтение `$parameters` того же контекста во время работы поставщика вызывает `LogicException`. Обработчик может перехватить исключение и повторить чтение в рамках той же попытки создания.
+
+Если тело конструктора выбрасывает стороннее исключение, `InstanceCreator::create()` и `InstanceCreator::initialize()` указывают в `ResolutionException::$serviceId` конкретный класс создаваемого объекта. Это правило действует и для унаследованного конструктора. Исходная причина доступна через `getPrevious()`. Исключения DI сохраняют свою диагностику.
 
 ## Преобразование аргументов SetUp
 

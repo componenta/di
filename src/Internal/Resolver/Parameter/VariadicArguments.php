@@ -8,6 +8,8 @@ use Componenta\DI\Exception\ResolutionException;
 use Componenta\DI\Resolver\Parameter\ParameterResolutionContext;
 use Componenta\DI\Resolver\Target\ParameterTarget;
 
+use function Componenta\DI\Internal\snapshot_argument_slots;
+
 /**
  * Explicit input and collection validation for one variadic parameter.
  *
@@ -44,13 +46,7 @@ final class VariadicArguments
         }
 
         // Native by-value calls select every argument before type checks can autoload.
-        // Detach only the argument slots, preserving nested references and array state.
-        $selected = [];
-        foreach ($value as $key => $item) {
-            $selected[$key] = $item;
-        }
-        $value = array_replace($value, $selected);
-        unset($selected, $item);
+        $value = snapshot_argument_slots($value);
 
         $fixedNames = [];
         foreach (ParameterTargetAccess::declaration($target)->declaringFunction()->getParameters() as $parameter) {

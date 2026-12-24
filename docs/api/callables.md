@@ -33,6 +33,8 @@ $callable = $container->resolve('controller.handle');
 
 When the built-in resolver selects a qualified ancestor array for `Container::call()`, PHP emits its deprecation during preparation. Parameter resolution and invocation use the same selected declaration.
 
+Once `call()` has selected a regular method, it reads the supplied argument values before inspecting the signature or checking an existing plan. Rebinding an argument during this step cannot change the value passed to the method. Magic dispatch keeps the original argument references.
+
 ## Native invocation and pre-resolved parameters
 
 `CallableInvoker` deliberately **does not autowire**. It accepts a complete argument list and can pass reference-bearing arrays to native PHP callables. By contrast, `PreparedCallable` forwards arguments by value and is unsuitable for by-reference parameters.

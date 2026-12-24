@@ -6,7 +6,9 @@ namespace Componenta\DI\Internal\Resolver\Parameter;
 
 use Closure;
 use Componenta\DI\Exception\ResolutionException;
+use Componenta\DI\Internal\Resolver\Parameter\Request\RequestParameter;
 use Componenta\DI\Resolver\Parameter\ParameterResolutionContext;
+use Componenta\DI\Resolver\Target\ParameterTarget;
 use ReflectionParameter;
 use Throwable;
 
@@ -27,6 +29,22 @@ abstract class ParameterContextAccess extends ParameterContextScope
     public static function provided(ParameterResolutionContext $context): array
     {
         return $context->invocationArguments();
+    }
+
+    /** @param array<string|int,mixed> $provided */
+    public static function providedByType(ParameterTarget $target, array $provided): ?object
+    {
+        foreach ($target->typeNames as $typeName) {
+            if (RequestParameter::isTransportType($typeName)) {
+                continue;
+            }
+            $candidate = $provided[$typeName] ?? null;
+            if ($candidate instanceof $typeName && $target->accepts($candidate)) {
+                return $candidate;
+            }
+        }
+
+        return null;
     }
 
     public static function failure(

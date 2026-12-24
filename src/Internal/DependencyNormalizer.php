@@ -348,7 +348,7 @@ final class DependencyNormalizer
         if (is_string($delegator) && $delegator !== '') {
             return $delegator;
         }
-        if (self::deferredServiceMethod($delegator)) {
+        if (is_service_method_pair($delegator)) {
             return $delegator;
         }
         if (is_public_callable($delegator)) {
@@ -365,7 +365,7 @@ final class DependencyNormalizer
     private static function assertExtensionSpecification(mixed $extension, string $kind): void
     {
         // A deferred specification has a valid shape before its owner is available.
-        if ((is_string($extension) && $extension !== '') || self::deferredServiceMethod($extension)) {
+        if ((is_string($extension) && $extension !== '') || is_service_method_pair($extension)) {
             return;
         }
         if (is_public_callable($extension, deferAbstractDispatch: true)) {
@@ -389,17 +389,6 @@ final class DependencyNormalizer
                 $requested,
             ));
         }
-    }
-
-    /** @phpstan-assert-if-true array{non-empty-string,non-empty-string} $value */
-    private static function deferredServiceMethod(mixed $value): bool
-    {
-        return is_array($value)
-            && array_keys($value) === [0, 1]
-            && is_string($value[0])
-            && $value[0] !== ''
-            && is_string($value[1])
-            && $value[1] !== '';
     }
 
     /**

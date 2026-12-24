@@ -90,7 +90,6 @@ final class TransformHandler extends PropertyValueHandlerScope implements Attrib
         }
 
         try {
-            $beforeInvocation = null;
             if ($context->propertyClaimed($target)) {
                 $value = $context->readProperty($target);
             } else {
@@ -108,14 +107,12 @@ final class TransformHandler extends PropertyValueHandlerScope implements Attrib
                         reason: sprintf('missing context key "%s"', $name),
                     );
                 }
-                // Validate the supplied value again after callback dependencies.
-                $beforeInvocation = static fn() => ObjectCreationAccess::recheckParameters($context);
             }
 
             $context->writeProperty($target, $this->callbacks->invoke(
                 $attribute->callback,
                 $value,
-                beforeInvocation: $beforeInvocation,
+                beforeInvocation: static fn() => ObjectCreationAccess::recheckParameters($context),
             ));
         } catch (ContainerExceptionInterface $e) {
             throw $e;

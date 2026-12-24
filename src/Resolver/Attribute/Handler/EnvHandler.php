@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\DI\Resolver\Attribute\Handler;
 
+use Closure;
 use Componenta\Config\Config;
 use Componenta\Config\Environment;
 use Componenta\Config\ValueType;
@@ -48,11 +49,14 @@ final class EnvHandler implements AttributeHandlerInterface, ParameterAttributeH
 
         try {
             return ParameterAttributeValue::resolved($this->resolveEnv(
-                envName: $attribute->nameFor($target->name),
-                type: env_value_type($target->type, $target->variadic),
-                hasDefault: $attribute->default !== DefaultValue::None,
-                default: $attribute->default,
-                declaringContext: $target->declaringContext,
+                $attribute,
+                $target->name,
+                env_value_type($target->type, $target->variadic),
+                static fn(string $reason): ResolutionException => ParameterContextAccess::failure(
+                    $context,
+                    $target->reflection,
+                    reason: $reason,
+                ),
             ));
         } catch (ContainerExceptionInterface $e) {
             throw $e;
@@ -78,14 +82,12 @@ final class EnvHandler implements AttributeHandlerInterface, ParameterAttributeH
             $context->writeProperty(
                 $target,
                 $this->resolveEnv(
-                    envName: $attribute->nameFor($target->getName()),
-                    type: env_value_type($target->getType()),
-                    hasDefault: $attribute->default !== DefaultValue::None,
-                    default: $attribute->default,
-                    declaringContext: sprintf(
-                        '%s::$%s',
-                        $target->getDeclaringClass()->getName(),
-                        $target->getName(),
+                    $attribute,
+                    $target->getName(),
+                    env_value_type($target->getType()),
+                    static fn(string $reason): ResolutionException => ResolutionException::forProperty(
+                        $target,
+                        reason: sprintf('%s (required by %s::$%s)', $reason, $target->getDeclaringClass()->getName(), $target->getName()),
                     ),
                 ),
             );
@@ -96,28 +98,19 @@ final class EnvHandler implements AttributeHandlerInterface, ParameterAttributeH
         }
     }
 
-    private function resolveEnv(
-        string $envName,
-        ValueType $type,
-        bool $hasDefault,
-        mixed $default,
-        string $declaringContext,
-    ): mixed {
+    /** @param Closure(string): ResolutionException $missing */
+    private function resolveEnv(Env $attribute, string $targetName, ValueType $type, Closure $missing): mixed
+    {
+        $name = $attribute->nameFor($targetName);
         $environment = $this->environment();
-
-        if (!$environment->has($envName)) {
-            if ($hasDefault) {
-                return $default;
-            }
-
-            throw new ResolutionException(sprintf(
-                'Environment variable "%s" is not defined (required by %s).',
-                $envName,
-                $declaringContext,
-            ));
+        if ($environment->has($name)) {
+            return $environment->readAs($name, $type);
+        }
+        if ($attribute->default !== DefaultValue::None) {
+            return $attribute->default;
         }
 
-        return $environment->readAs($envName, $type);
+        throw $missing(sprintf('Environment variable "%s" is not defined', $name));
     }
 
     private function environment(): Environment

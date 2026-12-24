@@ -110,14 +110,24 @@ final class ParameterExecution
      *
      * @internal
      * @param array<string|int,mixed> $providedParameters
+     * @param (Closure():void)|null $sourceCheck
+     * @param (Closure():void)|null $beforeInvocation
      * @return array<array-key,mixed>
      */
     public function resolvePrepared(
         PreparedParameterPlan $plan,
         array $providedParameters = [],
         ?MappedRequestContext $provenance = null,
+        ?Closure &$sourceCheck = null,
+        ?Closure $beforeInvocation = null,
     ): array {
-        return $this->resolvePreparedInvocation($plan, $providedParameters, provenance: $provenance);
+        return $this->resolvePreparedInvocation(
+            $plan,
+            $providedParameters,
+            beforeInvocation: $beforeInvocation,
+            provenance: $provenance,
+            sourceCheck: $sourceCheck,
+        );
     }
 
     /**
@@ -131,7 +141,14 @@ final class ParameterExecution
         ?CompletedAttributeGuard &$proof,
         ?MappedRequestContext $provenance = null,
     ): array {
-        return $this->resolvePreparedInvocation($plan, $providedParameters, provenance: $provenance, proof: $proof, retainProof: true);
+        return $this->resolvePreparedInvocation(
+            $plan,
+            $providedParameters,
+            beforeInvocation: $provenance?->declaredSourceCheck,
+            provenance: $provenance,
+            proof: $proof,
+            retainProof: true,
+        );
     }
 
     /**
@@ -139,6 +156,7 @@ final class ParameterExecution
      * @param array<string|int,mixed> $providedParameters
      * @param class-string|null $diagnosticOwner
      * @param (Closure():void)|null $beforeInvocation
+     * @param (Closure():void)|null $sourceCheck
      * @return array<string|int,mixed>
      */
     public function resolvePreparedSuffix(
@@ -149,6 +167,7 @@ final class ParameterExecution
         ?string $diagnosticOwner = null,
         ?Closure $beforeInvocation = null,
         ?MappedRequestContext $provenance = null,
+        ?Closure &$sourceCheck = null,
     ): array {
         if ($firstTarget->position !== 0) {
             throw new InvalidConfigurationException('The semantic callback argument must be its first declaration.');
@@ -162,6 +181,7 @@ final class ParameterExecution
             $diagnosticOwner,
             $beforeInvocation,
             $provenance,
+            sourceCheck: $sourceCheck,
         );
     }
 
@@ -170,6 +190,7 @@ final class ParameterExecution
      * @param list<mixed> $arguments
      * @param class-string|null $diagnosticOwner
      * @param (Closure():void)|null $beforeInvocation
+     * @param (Closure():void)|null $sourceCheck
      * @return array<string|int,mixed>
      */
     private function resolvePreparedInvocation(
@@ -182,6 +203,7 @@ final class ParameterExecution
         ?MappedRequestContext $provenance = null,
         ?CompletedAttributeGuard &$proof = null,
         bool $retainProof = false,
+        ?Closure &$sourceCheck = null,
     ): array {
         $this->parameterPlans->assertOwned($plan);
         $plan = $this->parameterPlans->refresh($plan);
@@ -278,11 +300,16 @@ final class ParameterExecution
         $completed->assertUnchanged();
         // Final metadata discovery can reveal a custom source without adding
         // a registered DI attribute to the completed composition.
+        $beforeConsumption = $completed->beforeConsumingParameters($beforeConsumption);
         $beforeConsumption?->__invoke();
         if ($retainProof) {
             // Only constructor calls retain the proof. Their guard checks
             // provenance without invoking the semantic callback hook.
             $proof = $completed->retainCompletedParameters($beforeConsumption);
+        } else {
+            // Even a programmatic SetUp can attach a mapped DTO. Keep its checks without
+            // retaining the invocation hook, the instance or the resolved arguments.
+            $sourceCheck = $completed->beforeConsumingParameters($sourceCheck);
         }
         return $arguments;
     }
@@ -339,19 +366,23 @@ final class ParameterExecution
             $resolvers = $this->chain->resolvers;
             $winner = null;
             $result = null;
+            $beforeConsumption = $completed->beforeConsumingParameters($beforeConsumption);
             foreach ($slots as $slot) {
                 $beforeConsumption?->__invoke();
                 $resolver = $resolvers[$slot];
                 if ($resolver instanceof AttributeParameterResolver) {
                     // Record the plan actually consumed by the bridge. Fresh
                     // discovery here could load a handler that never executed.
-                    ['result' => $result, 'plan' => $attributePlan] = ParameterAttributeAccess::resolveWithPlan(
+                    ['result' => $result, 'plan' => $attributePlan, 'sourceChecks' => $checks] = ParameterAttributeAccess::resolveWithPlan(
                         $resolver,
                         $target,
                         $context,
                         $beforeConsumption,
                         $literalContext,
                     );
+                    if ($result !== null && $checks !== []) {
+                        $completed->recordMappedSources($checks);
+                    }
                 } else {
                     $input = $resolver instanceof ArrayResolver || $resolver instanceof ArrayTypedResolver
                         ? $literalContext ?? $context

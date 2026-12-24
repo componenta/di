@@ -6,6 +6,7 @@ namespace Componenta\DI\Tests\Tooling\MutationRuntimeContract;
 
 use Componenta\DI\Tests\Support\MutationRuntime;
 use Pest\Mutate\Support\StreamWrapper;
+use PHPUnit\Framework\Assert;
 use Symfony\Component\Process\Process;
 
 test('mutation workers keep positional tests and use the coverage selector', function (): void {
@@ -35,6 +36,7 @@ test('mutation workers inherit the selected PHP configuration', function (): voi
             . '$process = new Symfony\\Component\\Process\\Process([...$command, "-r", \'echo ini_get("precision");\']);'
             . '$process->run(); echo $process->getOutput(); exit($process->getExitCode());';
         $process = new Process([PHP_BINARY, '-c', $ini, '-r', $script], $root, [
+            'PHP_INI_SCAN_DIR' => '',
             'PEST_MUTATION_TESTING' => false,
             'PEST_MUTATION_FILE' => false,
             'XDEBUG_MODE' => 'off',
@@ -119,10 +121,14 @@ test('mutation workers preserve mbstring and the effective memory limit', functi
 ]);
 
 test('mutation workers disable the coverage driver inherited from the coordinator', function (): void {
+    if (!filter_var(ini_get('pcov.enabled'), FILTER_VALIDATE_BOOL)) {
+        Assert::markTestSkipped('The coordinator needs PCOV enabled.');
+    }
+
     $probe = 'echo json_encode([extension_loaded("pcov"), filter_var(ini_get("pcov.enabled"), FILTER_VALIDATE_BOOL)], JSON_THROW_ON_ERROR);';
     $worker = new Process([...MutationRuntime::command(), '-r', $probe], timeout: 5.0);
     $worker->run();
 
     expect($worker->getExitCode())->toBe(0, $worker->getErrorOutput())
         ->and($worker->getOutput())->toBe('[true,false]');
-})->skip(!filter_var(ini_get('pcov.enabled'), FILTER_VALIDATE_BOOL), 'The coordinator needs PCOV enabled.');
+});

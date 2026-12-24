@@ -132,7 +132,6 @@ test('attributes provide and transform a variadic collection once per invocation
         public int $calls = 0;
         /** @var list<array<array-key,mixed>> */
         public array $collections = [];
-        public string $name { get => 'upper-parts'; }
         public function cast(mixed $value): mixed
         {
             ++$this->calls;
@@ -154,7 +153,7 @@ test('attributes provide and transform a variadic collection once per invocation
         public function __construct(private CasterInterface $caster) {}
         public function provide(string $name): ?CasterInterface
         {
-            return $name === $this->caster->name ? $this->caster : null;
+            return $name === 'upper-parts' ? $this->caster : null;
         }
     };
     $di = ContainerBuilder::configure(new Config(['parts' => ['config']], new Environment([])))

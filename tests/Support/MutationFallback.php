@@ -21,7 +21,8 @@ final class MutationFallback implements UncoveredSubscriber
     public function __construct(
         private readonly array $command,
         private readonly string $directory,
-        private readonly float $timeout = 120.0,
+        // A control or uncovered mutation runs the entire suite, including subprocess tests.
+        private readonly float $timeout = 360.0,
         private readonly ?string $reportDirectory = null,
         private readonly ?string $controlSource = null,
         private readonly ?MutationWorkerCheck $workers = null,

@@ -16,8 +16,6 @@ use function Componenta\DI\Tests\Support\fixtureInstance;
 
 final class BooleanPropertyCaster implements CasterInterface
 {
-    public string $name { get => 'boolean'; }
-
     public function cast(mixed $value): mixed
     {
         return filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE);

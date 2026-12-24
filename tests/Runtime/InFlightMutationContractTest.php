@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace Componenta\DI\Tests\Runtime\InFlightMutationContract;
 
 use Componenta\DI\ConfigKey;
+use Componenta\DI\Definition\Definition;
+use Componenta\DI\Exception\ResolutionException;
 use Fiber;
+use LogicException;
+use PHPUnit\Framework\Assert;
 
 use function Componenta\DI\Tests\Support\container;
 
@@ -101,3 +105,41 @@ it('does not restore a deferred delegator invalidated while its factory is suspe
     expect($fiber->getReturn())->toBe('base:old')
         ->and($container->get('service'))->toBe('base:new');
 });
+
+it('recovers from a failed decorator factory without losing the source or a concurrent replacement', function (bool $replace): void {
+    $failure = new LogicException('Decorator unavailable.');
+    $container = container();
+    $container->alias('active', 'decorator');
+    $container->set('source', Definition::factory(static fn(): object => new \stdClass()));
+    $container->alias('product', 'source');
+    $container->delegator('product', 'active');
+    $source = $container->get('source');
+    $retry = false;
+    $container->set('decorator', Definition::factory(static function () use (&$retry, $failure): \Closure {
+        if (!$retry) {
+            $retry = true;
+            Fiber::suspend('creating decorator');
+            throw $failure;
+        }
+        return static fn(object $entry): object => (object) ['source' => $entry, 'label' => 'retry'];
+    }));
+
+    $read = new Fiber(static fn(): mixed => $container->get('product'));
+    expect($read->start())->toBe('creating decorator');
+    if ($replace) {
+        $container->set('active', static fn(object $entry): object => (object) ['source' => $entry, 'label' => 'replacement']);
+    }
+    try {
+        $read->resume();
+        Assert::fail('The failed factory must report its original error.');
+    } catch (ResolutionException $error) {
+        expect($error->serviceId)->toBe('decorator')->and($error->getPrevious())->toBe($failure);
+    }
+
+    $product = $container->get('product');
+    Assert::assertInstanceOf(\stdClass::class, $product);
+    expect($product->source)->toBe($source)
+        ->and($product->label)->toBe($replace ? 'replacement' : 'retry')
+        ->and($container->get('product'))->toBe($product)
+        ->and($container->get('source'))->toBe($source);
+})->with(['retry the factory' => false, 'replace via alias' => true]);

@@ -68,13 +68,8 @@ final class ExtensionFactory
             $extension = AvailableEntryLookup::has($container, $spec)
                 ? AvailableEntryLookup::get($container, $spec)
                 : (is_public_callable($spec) ? $spec($container) : $container->get($spec));
-        } elseif (is_array($spec)
+        } elseif (is_service_method_pair($spec)
             && !is_public_callable($spec, deferAbstractDispatch: true)
-            && array_keys($spec) === [0, 1]
-            && is_string($spec[0])
-            && $spec[0] !== ''
-            && is_string($spec[1])
-            && $spec[1] !== ''
             && AvailableEntryLookup::has($container, $spec[0])
         ) {
             $factory = [AvailableEntryLookup::get($container, $spec[0]), $spec[1]];

@@ -16,7 +16,7 @@ final readonly class ObjectCreationAttempt
 {
     /**
      * @param Closure(ObjectCreationContext,object):void $initialize
-     * @param Closure(ObjectCreationContext,array<string|int,mixed>|(Closure():array<string|int,mixed>)|null):self $retry
+     * @param Closure(ObjectCreationContext,(Closure():array<string|int,mixed>)|null):self $retry
      * @param Closure(ObjectCreationContext $context,string $name,mixed &$value):bool $read
      */
     public function __construct(
@@ -31,8 +31,8 @@ final readonly class ObjectCreationAttempt
         ($this->initialize)($this->context, $entry);
     }
 
-    /** @param array<string|int,mixed>|(Closure():array<string|int,mixed>)|null $parameters */
-    public function retry(array|Closure|null $parameters = null): self
+    /** @param (Closure():array<string|int,mixed>)|null $parameters */
+    public function retry(?Closure $parameters = null): self
     {
         return ($this->retry)($this->context, $parameters);
     }

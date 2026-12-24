@@ -60,6 +60,8 @@ These public marker interfaces live under `Attribute\Composition\Capability`:
 
 ## Extension timing
 
+An exact definition takes precedence over inherited definitions. If two or more inherited definitions remain equally specific, `AttributeDefinitionRegistry::definition()` and `AttributePlanBuilder::build()` throw `AttributeCompositionException` with the attribute name and the conflicting candidates. Before sealing the registry, you can register the exact definition and build the plan again.
+
 Register definitions through `ConfigProvider::getAttributeDefinitions()` and capability policies through `getAttributeCapabilities()` before container assembly. Completed object/parameter phases must not be silently replayed when newly loaded attribute classes become available; incompatible late discovery can raise `AttributeCompositionException`.
 
 See [Extension contracts](../guide/extensions.md), [All built-in attributes](../guide/attribute-reference.md), and [Composition hooks](attribute-handlers.md).

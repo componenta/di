@@ -22,6 +22,7 @@ use WeakMap;
 
 use function Componenta\DI\Internal\is_entry_class_eligible;
 use function Componenta\DI\Internal\is_magic_closure_trampoline;
+use function Componenta\DI\Internal\is_method_pair;
 
 /**
  * Validates factory forms and their runtime `(ContainerValue, array)` ABI.
@@ -54,8 +55,11 @@ final class FactorySpecificationValidator
             self::assertResolvedCallable($id, $selected);
             return;
         }
-        if (self::isDeferredCallable($factory)) {
-            return;
+        if (is_method_pair($factory)) {
+            if (is_string($factory[0])) {
+                return;
+            }
+            throw self::invalidRoute($id, $factory, $factory, fromService: false);
         }
 
         throw new InvalidConfigurationException(sprintf(
@@ -63,6 +67,27 @@ final class FactorySpecificationValidator
             $id,
             get_debug_type($factory),
         ));
+    }
+
+    public static function invalidRoute(
+        string $id,
+        mixed $specification,
+        mixed $factory,
+        bool $fromService,
+    ): InvalidConfigurationException {
+        // Only the configured route is diagnostic. A service may return arbitrary application data.
+        if (is_method_pair($specification) && is_array($factory)) {
+            $owner = $specification[0];
+            $route = (is_string($owner) ? $owner : get_debug_type($owner)) . '::' . $specification[1];
+            $type = 'receiver of type ' . get_debug_type($factory[0]);
+        } else {
+            $route = is_string($specification) ? $specification : get_debug_type($specification);
+            $type = get_debug_type($factory);
+        }
+
+        return new InvalidConfigurationException($fromService
+            ? sprintf('Factory service for "%s" resolved to unsupported %s (configured as "%s").', $id, $type, $route)
+            : sprintf('Factory "%s" cannot resolve "%s".', $id, $route));
     }
 
     public static function assertResolvedCallable(string $id, callable $factory): void
@@ -176,23 +201,30 @@ final class FactorySpecificationValidator
             );
         } catch (InvalidArgumentException $e) {
             throw new InvalidConfigurationException(sprintf(
-                'Factory "%s" parameter #%d type cannot be validated: %s',
-                $id,
-                $position + 1,
+                '%s cannot be validated: %s',
+                self::parameterDescription($id, $position, $parameter),
                 $e->getMessage(),
             ), previous: $e);
         }
 
         if (!$valid) {
             throw new InvalidConfigurationException(sprintf(
-                'Factory "%s" parameter #%d ($%s) type "%s" is incompatible with runtime argument %s.',
-                $id,
-                $position + 1,
-                $parameter->getName(),
-                (string) $type,
+                '%s is incompatible with runtime argument %s.',
+                self::parameterDescription($id, $position, $parameter),
                 get_debug_type($argument),
             ));
         }
+    }
+
+    private static function parameterDescription(string $id, int $position, ReflectionParameter $parameter): string
+    {
+        return sprintf(
+            'Factory "%s" parameter #%d ($%s) type "%s"',
+            $id,
+            $position + 1,
+            $parameter->getName(),
+            (string) $parameter->getType(),
+        );
     }
 
     /** @param list<ReflectionParameter> $parameters */
@@ -294,16 +326,6 @@ final class FactorySpecificationValidator
                 ));
             }
         }
-    }
-
-    private static function isDeferredCallable(mixed $factory): bool
-    {
-        return is_array($factory)
-            && array_keys($factory) === [0, 1]
-            && is_string($factory[0])
-            && $factory[0] !== ''
-            && is_string($factory[1])
-            && $factory[1] !== '';
     }
 
     private function __construct() {}

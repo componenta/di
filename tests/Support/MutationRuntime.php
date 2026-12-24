@@ -12,6 +12,15 @@ final class MutationRuntime
     /** @var array<string, bool> */
     private static array $mbstringAvailability = [];
 
+    public static function historyOption(bool $enabled): string
+    {
+        $option = version_compare(\PHPUnit\Runner\Version::id(), '13.0', '>=')
+            ? 'record-test-run-history'
+            : 'cache-result';
+
+        return ($enabled ? '--' : '--do-not-') . $option;
+    }
+
     /**
      * @param list<string> $arguments
      * @return list<string>

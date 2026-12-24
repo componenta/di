@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace Componenta\DI\Resolver\Entry;
 
 use Componenta\DI\Internal\ReflectionSnapshot;
-use Componenta\DI\Internal\ResolutionMetadata;
 use Componenta\DI\Internal\Resolver\Entry\ConstructorInvocation;
 use Componenta\DI\Internal\Resolver\Parameter\ParameterExecution;
 use Componenta\DI\Internal\Resolver\Parameter\ParameterExecutionAccess;
 use Componenta\DI\Resolver\Parameter\ParametersResolver;
 use ReflectionClass;
+
+use function Componenta\DI\Internal\snapshot_argument_slots;
 
 /** Creates or initializes an object through the parameter resolver chain. */
 final readonly class InstanceCreator
@@ -31,7 +32,7 @@ final readonly class InstanceCreator
     public function create(ReflectionClass $class, array $params = []): object
     {
         if ($params !== []) {
-            $params = ResolutionMetadata::invocationSlots($params);
+            $params = snapshot_argument_slots($params);
         }
 
         $construction = ReflectionSnapshot::forConstruction($class);
@@ -60,7 +61,7 @@ final readonly class InstanceCreator
     public function initialize(object $entry, ReflectionClass $class, array $params = []): void
     {
         if ($params !== []) {
-            $params = ResolutionMetadata::invocationSlots($params);
+            $params = snapshot_argument_slots($params);
         }
 
         $constructor = ReflectionSnapshot::forConstruction($class)->getConstructor();

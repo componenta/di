@@ -10,6 +10,8 @@ use Componenta\DI\Internal\Resolver\Parameter\Request\MappedRequestContext;
 use Componenta\DI\Resolver\Entry\DefinitionResolverInterface;
 use Componenta\DI\Resolver\Entry\EntryParameters;
 
+use function Componenta\DI\Internal\snapshot_argument_slots;
+
 /** Captures and forwards a construction's arguments and their origin. @internal */
 abstract class ConstructionParameters extends ConstructionParameterScope
 {
@@ -17,7 +19,7 @@ abstract class ConstructionParameters extends ConstructionParameterScope
     public static function capture(array $parameters = [], ?MappedRequestContext $provenance = null): EntryParameters
     {
         $values = ResolutionMetadata::publicParameters($parameters);
-        return new EntryParameters(ResolutionMetadata::invocationSlots($values), $values, $provenance);
+        return new EntryParameters(snapshot_argument_slots($values), $values, $provenance);
     }
 
     /** @param array<string|int,mixed>|EntryParameters $parameters */
@@ -29,9 +31,19 @@ abstract class ConstructionParameters extends ConstructionParameterScope
         if ($parameters === []) {
             /** @var EntryParameters|null $empty */
             static $empty = null;
-            return $empty ??= new EntryParameters([], [], null);
+            return $empty ??= self::capture();
         }
         return self::capture($parameters);
+    }
+
+    public static function forLookup(string $requestedId): EntryParameters
+    {
+        return new EntryParameters([], [], null, $requestedId);
+    }
+
+    public static function requestedId(EntryParameters $parameters): ?string
+    {
+        return $parameters->requestedId;
     }
 
     public static function provenance(EntryParameters $parameters): ?MappedRequestContext
@@ -47,6 +59,21 @@ abstract class ConstructionParameters extends ConstructionParameterScope
 
     public static function resolveDefinition(EntryParameters $parameters, DefinitionResolverInterface $strategy, string $id, DefinitionInterface $definition): mixed
     {
+        // A class definition consumes constructor slots even if it appeared
+        // during fallback discovery. Explicit factories receive the original references.
+        if ($definition instanceof PreparedClassDefinition) {
+            if ($parameters->provenance !== null) {
+                $definition = $definition->forRequest($parameters->provenance);
+            }
+            return $strategy->resolveDefinition($id, $definition, $parameters->arguments);
+        }
+        $check = $parameters->provenance?->declaredSourceCheck;
+        if ($check !== null) {
+            $check();
+            if ($definition instanceof PreparedFactoryDefinition) {
+                $definition = $definition->forRequest($check);
+            }
+        }
         return $strategy->resolveDefinition($id, $definition, $parameters->factoryValues);
     }
 }

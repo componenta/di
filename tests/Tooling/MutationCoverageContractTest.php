@@ -7,6 +7,7 @@ namespace Componenta\DI\Tests\Tooling\MutationCoverageContract;
 use Componenta\DI\Tests\Support\MutationCoverage;
 use Pest\TestSuite;
 use RuntimeException;
+use SebastianBergmann\CodeCoverage\Data\ProcessedCodeCoverageData;
 
 test('mutation selectors include registered cold contracts without inventing covered lines', function (
     string $sourceFile,
@@ -21,33 +22,30 @@ test('mutation selectors include registered cold contracts without inventing cov
         throw new RuntimeException('Cannot locate mutation selection contract files.');
     }
     $class = 'P\\Tests\\Runtime\\RuntimeMutationContractTest::';
-    // These are policy inputs, not a report of measured source execution.
-    $lines = [
-        $source => [10 => [$class . 'first', $class . 'second'], 11 => [], 12 => null],
-        $other => [10 => [$class . 'first'], 11 => [], 12 => null],
-    ];
-    $original = $lines;
-    $expected = [$class];
-    $registered = array_map(realpath(...), TestSuite::getInstance()->tests->getFilenames());
-    if (in_array($cold, $registered, true)) {
-        $expected[] = $coldClass;
+    $sourceName = basename($source);
+    $otherName = basename($other);
+    if ($sourceName === '' || $otherName === '') {
+        throw new RuntimeException('Expected relative filenames in the coverage report.');
     }
+    $data = new ProcessedCodeCoverageData();
+    $data->setTestIds([3 => $class . 'first', 8 => $class . 'second', 11 => $coldClass . 'first']);
+    $data->setLineCoverage([
+        $sourceName => [10 => [3 => 2, 8 => 1], 11 => [], 12 => null, 13 => [11 => 1]],
+        $otherName => [10 => [3 => 1], 11 => [], 12 => null],
+    ]);
+    $registered = array_map(realpath(...), TestSuite::getInstance()->tests->getFilenames());
+    $expected = in_array($cold, $registered, true) ? [$class, $coldClass] : [$class];
 
-    $selected = MutationCoverage::selectTestClasses($lines);
+    MutationCoverage::selectTestClasses($data, dirname($source));
 
-    expect($selected)->toBe([
-        $source => [10 => $expected, 11 => [], 12 => null],
-        $other => [10 => [$class], 11 => [], 12 => null],
-    ])->and($lines)->toBe($original);
-
-    expect(MutationCoverage::selectTestClasses([
-        $source => [11 => [], 12 => null],
-    ]))->toBe([$source => [11 => [], 12 => null]])
-        ->and(MutationCoverage::selectTestClasses([$other => [10 => [$class . 'first']]]))
-        ->toBe([$other => [10 => [$class]]])
-        ->and(MutationCoverage::selectTestClasses([
-            $source => [10 => [$coldClass . 'first', $coldClass . 'second']],
-        ]))->toBe([$source => [10 => [$coldClass]]]);
+    $lines = $data->lineCoverage();
+    $ids = $data->testIds();
+    $target = $lines[$sourceName];
+    expect(array_values(array_intersect_key($ids, $target[10] ?? [])))->toBe($expected)
+        ->and($target[11])->toBe([])
+        ->and($target[12])->toBeNull()
+        ->and(array_values(array_intersect_key($ids, $target[13] ?? [])))->toBe([$coldClass])
+        ->and($lines[$otherName])->toBe([10 => [0 => 1], 11 => [], 12 => null]);
 })->with([
     'container alias authority' => [
         'src/Container.php',

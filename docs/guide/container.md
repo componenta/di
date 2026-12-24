@@ -52,7 +52,9 @@ $container->delegator(Service::class, static fn($service) => $service);
 $container->addContainer($externalPsrContainer);
 ```
 
-`set()`, `alias()` and `delegator()` update local bindings and invalidate affected shared entries without rebuilding the container. `addContainer()` registers another PSR-11 provider; protected core IDs cannot be replaced or shadowed.
+`set()`, `alias()` and `delegator()` update local bindings and invalidate affected shared entries without rebuilding the container. `addContainer()` registers another PSR-11 provider. Protected core IDs cannot be replaced or shadowed.
+
+When a provider uses a local entry to decide whether it supplies a delegator, changing that entry with `set()` makes DI [confirm ownership](runtime.md#sharing-and-cache-boundaries) on the next affected lookup. If the owner stays the same, DI keeps the shared object.
 
 After an already-registered external provider changes its entries, it can report affected identifiers with `notifyExternalEntriesChanged($provider, ...$ids)`. This updates external lookup state and affected dependent delegators; the provider publishes its own changes first.
 

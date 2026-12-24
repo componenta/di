@@ -10,6 +10,7 @@ use Componenta\DI\Attribute\Composition\AttributePlan;
 use Componenta\DI\Attribute\Composition\AttributeUsage;
 use Componenta\DI\Attribute\Proxy;
 use Componenta\DI\Exception\AttributeCompositionException;
+use Componenta\DI\Internal\Resolver\Parameter\ParameterResolutionBoundary;
 use Componenta\DI\Internal\Resolver\Parameter\Request\MappedRequestContext;
 use Componenta\DI\Internal\Resolver\Parameter\Request\MappedRequestParameterSourceGuard;
 use Componenta\DI\Resolver\Attribute\AttributeHandlerInterface;
@@ -38,6 +39,8 @@ final class CompletedAttributeGuard
     private ?Closure $checkParameterSources = null;
     /** @var list<Closure():void> */
     private array $retiredSourceChecks = [];
+    /** @var list<Closure():void> */
+    private array $mappedSourceChecks = [];
 
     public function __construct(
         private readonly AttributePlans $plans,
@@ -76,22 +79,58 @@ final class CompletedAttributeGuard
         $this->parameterClassifications[] = $check;
     }
 
+    /** @param list<Closure():void> $checks */
+    public function recordMappedSources(array $checks): void
+    {
+        array_push($this->mappedSourceChecks, ...$checks);
+    }
+
+    /** Later arguments can reveal a source on an already mapped DTO. */
+    private function assertMappedSourcesUnchanged(): void
+    {
+        foreach ($this->mappedSourceChecks as $check) {
+            $check();
+        }
+    }
+
+    public function hasMappedSources(): bool
+    {
+        return $this->mappedSourceChecks !== [];
+    }
+
+    /**
+     * @param (Closure():void)|null $before
+     * @return (Closure():void)|null
+     */
+    public function beforeConsumingParameters(?Closure $before): ?Closure
+    {
+        return $this->hasMappedSources()
+            ? ParameterResolutionBoundary::withMappedSources($before, $this->mappedSourceChecks)
+            : $before;
+    }
+
+    private function isEmpty(): bool
+    {
+        return $this->completed === [] && $this->parameterClassifications === [] && $this->mappedSourceChecks === [];
+    }
+
     /** Combines completed phases for one attempt without changing a reusable earlier guard. */
     public function with(self $other): self
     {
         if ($this->plans !== $other->plans) {
             throw new \LogicException('Completed attribute guards must belong to the same plan builder.');
         }
-        if ($other->completed === [] && $other->parameterClassifications === []) {
+        if ($other->isEmpty()) {
             return $this;
         }
-        if ($this->completed === [] && $this->parameterClassifications === []) {
+        if ($this->isEmpty()) {
             return $other;
         }
 
         $combined = clone $this;
         $combined->completed = [...$this->completed, ...$other->completed];
         $combined->parameterClassifications = [...$this->parameterClassifications, ...$other->parameterClassifications];
+        $combined->mappedSourceChecks = [...$this->mappedSourceChecks, ...$other->mappedSourceChecks];
         // Combining proofs of the same generation does not invalidate them.
         // The next assertion still polls and validates both if it changes.
         $combined->verifiedRevision = $this->verifiedRevision === $other->verifiedRevision
@@ -117,6 +156,7 @@ final class CompletedAttributeGuard
                 $this->verifiedRevision = $revision;
             }
         } while ($this->parameterClassifications !== [] && $this->recheckParameterClassifications());
+        $this->assertMappedSourcesUnchanged();
     }
 
     /** Revalidates a completed phase after a metadata read has revealed new declarations. */
@@ -133,6 +173,11 @@ final class CompletedAttributeGuard
     public function withRetirementSourceChecks(?ReflectionMethod $constructor, ?MappedRequestContext $provenance, array $setupChecks): self
     {
         $checks = $this->sourceChecksForRelease($constructor, $provenance, $setupChecks);
+        // A temporary argument can load an interface source after the
+        // constructor has returned, even after the mapper finished its work.
+        if ($provenance?->declaredSourceCheck !== null) {
+            $checks[] = $provenance->declaredSourceCheck;
+        }
         if ($checks === []) {
             return $this;
         }
@@ -165,7 +210,7 @@ final class CompletedAttributeGuard
                 array_unshift($setupChecks, $check);
             }
         }
-        return $setupChecks;
+        return [...$this->mappedSourceChecks, ...$setupChecks];
     }
 
     /** Checks declarations and resolver selections affected by release of owned input. */
@@ -207,6 +252,7 @@ final class CompletedAttributeGuard
     {
         do {
             $this->assertLoadedParameterDeclarationsUnchanged();
+            $this->assertMappedSourcesUnchanged();
             if ($completedBefore === null) {
                 return;
             }
@@ -251,7 +297,7 @@ final class CompletedAttributeGuard
     public function retainCompletedParameters(?Closure $checkSources): ?self
     {
         $this->checkParameterSources = $checkSources;
-        return $this->completed === [] && $this->parameterClassifications === [] && $checkSources === null ? null : $this;
+        return $this->isEmpty() && $checkSources === null ? null : $this;
     }
 
     public function assertParameterSourcesUnchanged(): void

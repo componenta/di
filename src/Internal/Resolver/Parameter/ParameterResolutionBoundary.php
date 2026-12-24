@@ -17,6 +17,26 @@ use Componenta\DI\Resolver\Target\ParameterTarget;
 final class ParameterResolutionBoundary
 {
     /**
+     * Capture the checks selected for this input, independently of later handlers.
+     * @param (Closure():void)|null $before
+     * @param list<Closure():void> $checks
+     * @return (Closure():void)|null
+     */
+    public static function withMappedSources(?Closure $before, array $checks): ?Closure
+    {
+        if ($checks === []) {
+            return $before;
+        }
+
+        return static function () use ($before, $checks): void {
+            $before?->__invoke();
+            foreach ($checks as $check) {
+                $check();
+            }
+        };
+    }
+
+    /**
      * @param iterable<ParameterTarget> $targets
      * @param class-string|null $diagnosticOwner
      * @param (Closure():void)|null $beforeInvocation

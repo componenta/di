@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\DI\Tests\Parameter\ParameterResolverContract;
 
+use Componenta\DI\Container;
 use Componenta\DI\Exception\ResolutionException;
 use Componenta\DI\Resolver\Parameter\ParameterResolutionContext;
 use Componenta\DI\Resolver\Parameter\ParameterResolverInterface;
@@ -50,6 +51,51 @@ it('custom parameter resolvers participate in public callable resolution', funct
         ->build();
 
     expect($container->call(static fn(string $value): string => $value))->toBe('custom');
+});
+
+it('keeps the outer arguments when a resolver catches a failure in a nested call to the same target', function (): void {
+    $resolver = new class () implements ParameterResolverInterface {
+        public Container $container;
+        public ?ResolutionException $failure = null;
+        private bool $attemptedNestedCall = false;
+        /** @var list<string> */
+        public array $dispatched = [];
+
+        public function supports(ParameterTarget $target): bool
+        {
+            return $target->name === 'value';
+        }
+
+        public function resolveParameter(ParameterTarget $target, ParameterResolutionContext $context): array
+        {
+            if (($context->provided['prefix'] ?? null) === 'inner') {
+                throw new LogicException('inner source failed');
+            }
+            if (!$this->attemptedNestedCall) {
+                $this->attemptedNestedCall = true;
+                try {
+                    $this->container->call([$this, 'render'], ['prefix' => 'inner']);
+                } catch (ResolutionException $failure) {
+                    $this->failure = $failure;
+                }
+            }
+            return [$target->position, $context->resolved[0] ?? null];
+        }
+
+        public function render(string $prefix, string $value): string
+        {
+            $this->dispatched[] = $prefix;
+            return $value;
+        }
+    };
+    $container = (new ContainerBuilder())->addParameterResolver($resolver, 2000)->build();
+    $resolver->container = $container;
+
+    expect($container->call([$resolver, 'render'], ['prefix' => 'outer']))->toBe('outer')
+        ->and($resolver->failure?->parameterName)->toBe('value')
+        ->and($resolver->failure?->getPrevious()?->getMessage())->toBe('inner source failed')
+        ->and($container->call([$resolver, 'render'], ['prefix' => 'next']))->toBe('next')
+        ->and($resolver->dispatched)->toBe(['outer', 'next']);
 });
 
 it('rejects custom resolver results for the wrong parameter position', function (): void {

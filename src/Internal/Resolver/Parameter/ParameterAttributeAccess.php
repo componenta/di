@@ -26,7 +26,7 @@ abstract class ParameterAttributeAccess extends ParameterAttributeScope
 
     /**
      * @param (Closure():void)|null $beforeConsumption
-     * @return array{result:array{0:int,1:mixed}|null,plan:AttributePlan}
+     * @return array{result:array{0:int,1:mixed}|null,plan:AttributePlan,sourceChecks:list<Closure():void>}
      */
     public static function resolveWithPlan(
         AttributeParameterResolver $resolver,

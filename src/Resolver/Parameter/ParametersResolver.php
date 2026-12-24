@@ -7,7 +7,6 @@ namespace Componenta\DI\Resolver\Parameter;
 use Componenta\DI\Attribute\Composition\AttributePlanBuilder;
 use Componenta\DI\Internal\AttributePlanAccess;
 use Componenta\DI\Internal\BootstrapResolutionGuard;
-use Componenta\DI\Internal\ResolutionMetadata;
 use Componenta\DI\Internal\Resolver\Parameter\ParameterExecution;
 use Componenta\DI\Internal\Resolver\Parameter\ParameterExecutionScope;
 use Componenta\DI\Internal\Resolver\Parameter\ParameterPlanBuilder;
@@ -17,6 +16,8 @@ use Componenta\DI\Internal\Resolver\Parameter\ParameterTargets;
 use Componenta\DI\Resolver\Target\ParameterTarget;
 use Componenta\DI\Resolver\Target\ParameterTargetFactory;
 use ReflectionParameter;
+
+use function Componenta\DI\Internal\snapshot_argument_slots;
 
 /** Resolves arguments through an ordered chain of parameter resolvers. */
 final class ParametersResolver extends ParameterExecutionScope
@@ -65,8 +66,8 @@ final class ParametersResolver extends ParameterExecutionScope
      */
     public function resolve(array $parameters, array $providedParameters = []): array
     {
-        $providedParameters = ResolutionMetadata::invocationSlots($providedParameters);
-        return $this->execution->resolve(array_values(ResolutionMetadata::invocationSlots($parameters)), $providedParameters);
+        $providedParameters = snapshot_argument_slots($providedParameters);
+        return $this->execution->resolve(array_values(snapshot_argument_slots($parameters)), $providedParameters);
     }
 
     /**
@@ -75,7 +76,7 @@ final class ParametersResolver extends ParameterExecutionScope
      */
     public function targets(array $parameters): array
     {
-        return $this->execution->targets(array_values(ResolutionMetadata::invocationSlots($parameters)));
+        return $this->execution->targets(array_values(snapshot_argument_slots($parameters)));
     }
 
     /**
@@ -85,8 +86,8 @@ final class ParametersResolver extends ParameterExecutionScope
      */
     public function resolveTargets(array $targets, array $providedParameters = []): array
     {
-        $providedParameters = ResolutionMetadata::invocationSlots($providedParameters);
-        return $this->execution->resolveTargets(array_values(ResolutionMetadata::invocationSlots($targets)), $providedParameters);
+        $providedParameters = snapshot_argument_slots($providedParameters);
+        return $this->execution->resolveTargets(array_values(snapshot_argument_slots($targets)), $providedParameters);
     }
 
     /** @return array{0:int,1:mixed} */

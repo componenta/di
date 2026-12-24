@@ -31,11 +31,9 @@ final class FallbackCaster implements CasterInterface, CasterProviderInterface
     /** @var list<mixed> */
     public array $inputs = [];
 
-    public string $name { get => 'fallback'; }
-
     public function provide(string $name): ?CasterInterface
     {
-        return $name === $this->name ? $this : null;
+        return $name === 'fallback' ? $this : null;
     }
 
     public function cast(mixed $value): string
@@ -128,13 +126,11 @@ final class RecoverableCaster implements CasterInterface, CasterProviderInterfac
     public ?Throwable $failure = null;
     public int $providerCalls = 0;
     public int $castCalls = 0;
-    public string $name { get => 'recoverable'; }
-
     public function __construct(private readonly bool $providerFailure) {}
 
     public function provide(string $name): ?CasterInterface
     {
-        if ($name !== $this->name) {
+        if ($name !== 'recoverable') {
             return null;
         }
         ++$this->providerCalls;

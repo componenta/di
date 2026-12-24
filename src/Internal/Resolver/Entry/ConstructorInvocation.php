@@ -5,10 +5,9 @@ declare(strict_types=1);
 namespace Componenta\DI\Internal\Resolver\Entry;
 
 use Closure;
-use Componenta\DI\Exception\ExceptionInterface;
-use Componenta\DI\Exception\ResolutionException;
 use Componenta\DI\Internal\CompletedAttributeGuard;
 use Componenta\DI\Internal\ReflectionSnapshot;
+use Componenta\DI\Internal\ResolutionDiagnostics;
 use Componenta\DI\Internal\Resolver\Parameter\ParameterExecution;
 use Componenta\DI\Internal\Resolver\Parameter\PreparedParameterPlan;
 use Componenta\DI\Internal\Resolver\Parameter\Request\MappedRequestContext;
@@ -77,16 +76,15 @@ final class ConstructorInvocation
         CompletedAttributeGuard|Closure|null $beforeConstructor,
         ?CompletedAttributeGuard &$proof,
         ?MappedRequestContext $provenance = null,
+        ?string $requestedId = null,
     ): object {
         if ($constructor === null) {
             $proof = null;
             self::checkBeforeConstructor($beforeConstructor);
             try {
                 return $class->newInstance();
-            } catch (ExceptionInterface $e) {
-                throw $e;
             } catch (Throwable $e) {
-                throw ResolutionException::forService($class->getName(), $e);
+                throw ResolutionDiagnostics::serviceFailure($class->getName(), $e, $requestedId);
             }
         }
 
@@ -94,10 +92,8 @@ final class ConstructorInvocation
 
         try {
             return $class->newInstanceArgs($arguments);
-        } catch (ExceptionInterface $e) {
-            throw $e;
         } catch (Throwable $e) {
-            throw ResolutionException::forService($class->getName(), $e);
+            throw ResolutionDiagnostics::serviceFailure($class->getName(), $e, $requestedId);
         }
     }
 
@@ -124,10 +120,8 @@ final class ConstructorInvocation
 
         try {
             $constructor->invokeArgs($entry, $arguments);
-        } catch (ExceptionInterface $e) {
-            throw $e;
         } catch (Throwable $e) {
-            throw ResolutionException::forService($constructor->getDeclaringClass()->getName(), $e);
+            throw ResolutionDiagnostics::serviceFailure($entry::class, $e, null);
         }
     }
 
@@ -156,6 +150,7 @@ final class ConstructorInvocation
             );
             $proof?->assertLoadedParametersUnchanged($completedBefore);
         } while ($proof === null && $provenance !== null && $completedBefore?->revalidateLoadedChanges() === true);
+        $provenance?->declaredSourceCheck?->__invoke();
 
         return $arguments;
     }

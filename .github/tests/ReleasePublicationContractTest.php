@@ -133,11 +133,16 @@ test('release publication validates the tested tag and published release state',
         $process->run();
 
         if ($published) {
+            $read = static function (string $path): string {
+                $contents = file_get_contents($path);
+                Assert::assertIsString($contents, "Cannot read release fixture $path.");
+                return $contents;
+            };
             expect($process->getExitCode())->toBe(0)
-                ->and(trim($filesystem->readFile($release)))->toBe($tested)
+                ->and(trim($read($release)))->toBe($tested)
                 ->and($runGit('--git-dir', $bare, 'rev-parse', "refs/tags/$tag^{commit}"))->toBe($tested)
-                ->and($filesystem->readFile($creations))->toBe('.');
-            $flags = explode("\n", trim($filesystem->readFile($arguments)));
+                ->and($read($creations))->toBe('.');
+            $flags = explode("\n", trim($read($arguments)));
             $target = array_search('--target', $flags, true);
             Assert::assertIsInt($target);
             expect($flags)->toContain('--verify-tag')
@@ -149,8 +154,8 @@ test('release publication validates the tested tag and published release state',
             $rerun = new Process($publish, $checkout, $environment);
             $rerun->mustRun();
             expect($rerun->getOutput())->toContain('already exists')
-                ->and($filesystem->readFile($creations))->toBe('.')
-                ->and(explode("\n", trim($filesystem->readFile($arguments))))->toBe($flags)
+                ->and($read($creations))->toBe('.')
+                ->and(explode("\n", trim($read($arguments))))->toBe($flags)
                 ->and($runGit('--git-dir', $bare, 'rev-parse', "refs/tags/$tag^{commit}"))->toBe($tested);
         } elseif ($existingDraft || $scenario === 'draft-during-create') {
             expect($process->getExitCode())->toBe(1)

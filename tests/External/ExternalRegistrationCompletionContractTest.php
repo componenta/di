@@ -12,6 +12,7 @@ use Componenta\DI\Attribute\Make;
 use Componenta\DI\Attribute\Proxy;
 use Componenta\DI\Container;
 use Componenta\DI\Definition\Definition;
+use Componenta\DI\Exception\InvalidCallableException;
 use Componenta\DI\Exception\InvalidConfigurationException;
 use Componenta\DI\Exception\ResolutionException;
 use Componenta\DI\Tests\Support\ContainerBuilder;
@@ -46,8 +47,9 @@ final readonly class OwnershipContainer implements ContainerInterface
     /**
      * @param array<string, mixed> $entries
      * @param Closure(string):bool|null $onHas
+     * @param Closure(string):void|null $onGet
      */
-    public function __construct(private array $entries, private ?Closure $onHas = null) {}
+    public function __construct(private array $entries, private ?Closure $onHas = null, private ?Closure $onGet = null) {}
 
     public function has(string $id): bool
     {
@@ -56,6 +58,7 @@ final readonly class OwnershipContainer implements ContainerInterface
 
     public function get(string $id): mixed
     {
+        $this->onGet?->__invoke($id);
         return $this->entries[$id] ?? throw new LogicException('Unexpected external lookup: ' . $id);
     }
 }
@@ -674,6 +677,29 @@ test('external registration refreshes a candidate answer that used an earlier re
     'independent answer' => [false, null],
 ])->with(['append during another dependency' => false, 'append after reading inside the same probe' => true]);
 
+test('a later registration probe can revoke an earlier candidate claim without evicting the local result', function (): void {
+    $local = static fn(Product $entry): Product => new Product($entry->value . ':local');
+    $di = (new ContainerBuilder())
+        ->addServices(['entry' => new Product('base'), 'owner' => $local, 'trigger.owner' => $local])
+        ->addDelegator('entry', 'owner')
+        ->addDelegator('trigger', 'trigger.owner')
+        ->build();
+    $feature = new OwnershipContainer(['feature' => true]);
+    $candidate = new OwnershipContainer(['owner' => static fn(): Product => new Product('remote')], static function (string $id) use ($di, $feature): bool {
+        if ($id === 'trigger.owner') {
+            $di->addContainer($feature);
+        }
+        return $id === 'owner' && !$di->has('feature');
+    });
+    $warm = $di->get('entry');
+
+    $di->addContainer($candidate);
+
+    expect($di->has('feature'))->toBeTrue()
+        ->and($di->get('owner'))->toBe($local)
+        ->and($di->get('entry'))->toBe($warm);
+});
+
 test('registration rechecks an ownership answer after its observed feature changes', function (string $change, bool $ownedBefore, bool $suspend): void {
     $local = static fn(Product $entry): Product => new Product($entry->value . ':local');
     $external = static fn(Product $entry): Product => new Product($entry->value . ':external');
@@ -885,6 +911,287 @@ test('registration refreshes a previous owner whose observed binding changes dur
     expect($container->get('owner'))->toBe($external)
         ->and($current)->toEqual(new Product('base:external'))
         ->and($container->get('entry'))->toBe($current);
+});
+
+test('registration during the first delegator selection rechecks the owner before reusing the result', function (bool $gain): void {
+    $container = new ContainerBuilder()
+        ->addServices(['entry' => new Product('base'), 'owner' => static fn(): Product => new Product('local')])
+        ->addDelegator('entry', 'owner')
+        ->addDelegator('entry', 'tail')
+        ->build();
+    $feature = new OwnershipContainer(['feature' => true]);
+    $container->addContainer(new OwnershipContainer(
+        ['owner' => static fn(): Product => new Product('remote'), 'tail' => static fn(Product $entry): Product => $entry],
+        static fn(string $id): bool => $id === 'tail' || ($id === 'owner' && $container->has('feature') === $gain),
+        static function (string $id) use ($container, $feature): void {
+            if ($id === 'tail') {
+                $container->addContainer($feature);
+            }
+        },
+    ));
+
+    $first = $container->get('entry');
+    $second = $container->get('entry');
+    expect($first)->toEqual(new Product($gain ? 'local' : 'remote'))
+        ->and($second)->toEqual(new Product($gain ? 'remote' : 'local'))
+        ->and($container->get('entry'))->toBe($second);
+})->with(['new owner' => true, 'former owner' => false]);
+
+test('set rechecks a provider decision without replacing a result whose owner is unchanged', function (bool $availability): void {
+    $container = new ContainerBuilder()
+        ->addServices(['entry' => new Product('base'), 'owner' => static fn(): Product => new Product('local')])
+        ->addDelegator('entry', 'owner')
+        ->addAlias('flag', 'feature')
+        ->build();
+    if (!$availability) {
+        $container->set('feature', 0);
+    }
+    $container->addContainer(new OwnershipContainer(
+        ['owner' => static fn(): Product => new Product('remote')],
+        static fn(string $id): bool => $id === 'owner'
+            && ($availability ? $container->has('flag') : $container->get('flag') !== 0),
+    ));
+
+    $original = $container->get('entry');
+    $container->set('unrelated', true);
+    expect($container->get('entry'))->toBe($original)
+        ->and($original)->toEqual(new Product('local'));
+
+    $container->set('feature', 1);
+    $selected = $container->get('entry');
+    expect($selected)->toEqual(new Product('remote'));
+    $container->set('flag', 2);
+    expect($container->get('entry'))->toBe($selected);
+    $container->set('feature', 0);
+    expect($container->get('entry'))->toEqual(new Product($availability ? 'remote' : 'local'));
+})->with(['has' => true, 'get' => false]);
+
+test('a pending read uses the ownership decision after the candidate publishes its own feature', function (string $type, bool $gain): void {
+    $container = (new ContainerBuilder())->addService('owner', 'local')->build();
+    $candidate = new OwnershipContainer(
+        ['feature' => true, 'owner' => 'remote'],
+        static fn(string $id): bool => $id === 'feature' || ($id === 'owner' && $container->has('feature') === $gain),
+    );
+    $container->addContainer(new class ($container, $candidate) implements ContainerInterface {
+        public function __construct(private Container $container, private ContainerInterface $candidate) {}
+
+        public function has(string $id): bool
+        {
+            return $id === 'source';
+        }
+
+        public function get(string $id): mixed
+        {
+            $value = $this->container->get('owner');
+            $this->container->addContainer($this->candidate);
+            return $value;
+        }
+    });
+    $product = deferredProduct($container, $type);
+
+    if ($gain) {
+        expect(static fn(): string => $product->value)->toThrow(ResolutionException::class);
+    }
+    expect($product->value)->toBe($gain ? 'remote' : 'local')
+        ->and(deferredProduct($container, $type))->toBe($product);
+})->with(['lazy' => LazyProduct::class, 'proxy' => ProxyProduct::class])
+    ->with(['new owner' => true, 'unchanged owner' => false]);
+
+test('set preserves owner observations across registration and a failed selection on another entry', function (bool $late): void {
+    $container = new ContainerBuilder()
+        ->addServices(['entry' => 1, 'other' => 2, 'owner' => static fn(): Product => new Product('local')])
+        ->addDelegator('entry', 'owner')
+        ->addDelegator('other', 'owner')
+        ->build();
+    $state = new class () {
+        public bool $fail = false;
+    };
+    $provider = new OwnershipContainer(['owner' => static fn(): Product => new Product('remote')], static function (string $id) use ($container, $state): bool {
+        if ($id !== 'owner') {
+            return false;
+        }
+        if ($state->fail) {
+            throw new LogicException('Owner unavailable');
+        }
+        return $container->has('feature');
+    });
+    if (!$late) {
+        $container->addContainer($provider);
+    }
+    $first = $container->get('entry');
+    if ($late) {
+        $container->addContainer($provider);
+    } else {
+        $state->fail = true;
+        expect(static fn(): mixed => $container->get('other'))->toThrow(InvalidCallableException::class);
+        $state->fail = false;
+    }
+
+    expect($container->get('entry'))->toBe($first)
+        ->and($first)->toEqual(new Product('local'));
+    $container->set('feature', true);
+    expect($container->get('entry'))->toEqual(new Product('remote'));
+})->with(['late registration' => true, 'failed sibling' => false]);
+
+test('set follows a cached value used to select the owner of another chain', function (bool $change): void {
+    $container = new ContainerBuilder()
+        ->addServices(['entry' => 1, 'feature' => 0, 'switch' => static fn(): bool => false, 'owner' => static fn(): Product => new Product('local')])
+        ->addDelegator('feature', 'switch')
+        ->addDelegator('entry', 'owner')
+        ->build();
+    $container->addContainer(new OwnershipContainer(
+        ['owner' => static fn(): Product => new Product('remote'), 'switch' => static fn(): bool => $change],
+        static fn(string $id): bool => match ($id) {
+            'owner' => $container->get('feature') === true,
+            'switch' => $container->has('flag'),
+            default => false,
+        },
+    ));
+    expect($container->get('feature'))->toBeFalse();
+    $first = $container->get('entry');
+    $container->set('flag', true);
+    $second = $container->get('entry');
+    expect($second)->toEqual(new Product($change ? 'remote' : 'local'))
+        ->and($first === $second)->toBe(!$change)
+        ->and($container->get('entry'))->toBe($second);
+})->with(['changed value' => true, 'same value' => false]);
+
+test('a change made during the final ownership check still affects the pending read', function (): void {
+    $container = new ContainerBuilder()->addService('owner', 'local')->build();
+    $candidate = new OwnershipContainer(['feature' => true], static function (string $id) use ($container): bool {
+        if ($id === 'owner' && $container->has('feature')) {
+            $container->set('owner', 'updated');
+        }
+        return $id === 'feature';
+    });
+    $container->addContainer(new OwnershipContainer(['source' => 'read'], onGet: static function () use ($container, $candidate): void {
+        $container->get('owner');
+        $container->addContainer($candidate);
+    }));
+    $product = deferredProduct($container, LazyProduct::class);
+
+    expect(static fn(): string => $product->value)->toThrow(ResolutionException::class)
+        ->and($container->get('owner'))->toBe('updated')
+        ->and($product->value)->toBe('read');
+});
+
+test('registration compares the cached delegator with the owner after the feature becomes visible', function (string $source, bool $gain): void {
+    $local = static fn(Product $entry): Product => new Product('local');
+    $remote = static fn(Product $entry): Product => new Product('remote');
+    $container = (new ContainerBuilder())
+        ->addServices(['entry' => new Product('base'), 'owner' => $local, 'trigger' => new Product('trigger'), 'trigger.owner' => $local])
+        ->addDelegator('trigger', 'trigger.owner')
+        ->addDelegator('entry', 'owner')
+        ->build();
+    $owns = static fn(): bool => $container->has('feature') === $gain;
+    if ($source !== 'candidate') {
+        $container->addContainer(new OwnershipContainer(['owner' => $remote], static fn(string $id): bool => $id === 'owner' && $owns()));
+    }
+    $warm = $container->get('entry');
+    $candidate = new OwnershipContainer(['feature' => true, 'owner' => $remote], static function (string $id) use ($container, $source, $owns): bool {
+        if ($source === 'local') {
+            if ($id === 'trigger.owner') {
+                $container->set('feature', true);
+            }
+            return false;
+        }
+        return $id === 'feature' || ($source === 'candidate' && $id === 'owner' && $owns());
+    });
+
+    $container->addContainer($candidate);
+
+    $current = $container->get('entry');
+    expect($current)->toEqual(new Product($gain ? 'remote' : 'local'))
+        ->and($container->get('entry'))->toBe($current)
+        ->and($current === $warm)->toBe($source === 'candidate' && !$gain);
+})->with(['local', 'existing', 'candidate'])->with(['takes over' => true, 'releases' => false]);
+
+test('a provider can publish an unrelated value while confirming a transitive delegator after registration', function (): void {
+    $local = static fn(Product $entry): Product => new Product('local');
+    $remote = static fn(Product $entry): Product => new Product('remote');
+    $container = (new ContainerBuilder())
+        ->addServices(['entry' => new Product('base'), 'route' => $local, 'switch' => static fn(): Closure => $local, 'enabled' => false])
+        ->addDelegator('route', 'switch')
+        ->addDelegator('entry', 'route')
+        ->build();
+    $warm = $container->get('entry');
+    $candidate = new OwnershipContainer(['enabled' => true, 'switch' => static fn(): Closure => $remote], static function (string $id) use ($container): bool {
+        if ($id === 'switch' && $container->get('enabled') === true) {
+            $container->set('unrelated', true);
+            return true;
+        }
+        return $id === 'enabled';
+    });
+
+    $container->addContainer($candidate);
+
+    $current = $container->get('entry');
+    expect($warm)->toEqual(new Product('local'))
+        ->and($current)->toEqual(new Product('remote'))
+        ->and($container->get('entry'))->toBe($current);
+});
+
+test('a later provider is not asked about a feature already supplied by an earlier owner', function (): void {
+    $local = static fn(Product $entry): Product => new Product('local');
+    $container = (new ContainerBuilder())
+        ->addServices(['entry' => new Product('base'), 'owner' => $local])
+        ->addDelegator('entry', 'owner')
+        ->build();
+    $container->addContainer(new OwnershipContainer(['feature' => true]));
+    $warm = $container->get('entry');
+    $candidate = new OwnershipContainer([], static function (string $id) use ($container): bool {
+        if ($id === 'feature') {
+            throw new LogicException('A previous provider already supplies this feature.');
+        }
+        return $id === 'owner' && !$container->has('feature');
+    });
+
+    $container->addContainer($candidate);
+
+    expect($container->get('entry'))->toBe($warm);
+});
+
+test('a candidate can supply nested dependencies of its own ownership decision', function (): void {
+    $container = (new ContainerBuilder())
+        ->addServices(['entry' => new Product('base'), 'owner' => static fn(): Product => new Product('local')])
+        ->addDelegator('entry', 'owner')
+        ->build();
+    $warm = $container->get('entry');
+    $candidate = new OwnershipContainer(
+        ['owner' => static fn(): Product => new Product('remote'), 'feature' => true, 'flag' => true],
+        static fn(string $id): bool => match ($id) {
+            'owner' => $container->has('feature'),
+            'feature' => $container->has('flag'),
+            default => $id === 'flag',
+        },
+    );
+    $container->addContainer($candidate);
+
+    $current = $container->get('entry');
+    expect($warm)->toEqual(new Product('local'))
+        ->and($current)->toEqual(new Product('remote'))
+        ->and($container->get('entry'))->toBe($current);
+});
+
+test('an unrelated registration during confirmation preserves the cached delegator', function (): void {
+    $container = (new ContainerBuilder())
+        ->addServices(['entry' => new Product('base'), 'owner' => static fn(): Product => new Product('local')])
+        ->addDelegator('entry', 'owner')
+        ->build();
+    $warm = $container->get('entry');
+    $other = new OwnershipContainer(['other' => true]);
+    $appended = false;
+    $candidate = new OwnershipContainer(['feature' => true], static function (string $id) use ($container, $other, &$appended): bool {
+        if ($id === 'owner' && $container->has('feature') && !$appended) {
+            $appended = true;
+            $container->addContainer($other);
+        }
+        return $id === 'feature';
+    });
+    $container->addContainer($candidate);
+
+    expect($container->get('entry'))->toBe($warm)
+        ->and($container->get('other'))->toBeTrue();
 });
 
 test('external registration stops inspecting ownership once nested work registered its candidate', function (string $completion): void {

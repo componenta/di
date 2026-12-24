@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\DI\Tests\Tooling\MutationBootstrapContract;
 
+use Componenta\DI\Tests\Support\MutationRuntime;
 use Pest\Mutate\Support\StreamWrapper;
 use RuntimeException;
 use Symfony\Component\Filesystem\Filesystem;
@@ -39,7 +40,7 @@ test('mutation bootstrap applies function substitutions before Composer can load
                 '--filter=MapRequest excludes fields from the mapped result',
                 '--colors=never',
                 '--compact',
-                '--do-not-cache-result',
+                MutationRuntime::historyOption(false),
             ];
             $original = new Process($command, $packageDirectory, [
                 'PEST_MUTATION_TESTING' => $functions,
@@ -78,11 +79,13 @@ test('mutation workers leave the PHPUnit result cache untouched', function (): v
         if ($source === false) {
             throw new RuntimeException('Cannot locate the unmodified worker source.');
         }
+        $history = MutationRuntime::historyOption(true);
+        $filename = $history === '--record-test-run-history' ? 'test-run-history' : 'test-results';
         $command = [
             PHP_BINARY, '-d', 'opcache.enable_cli=0', '-d', 'xdebug.mode=off',
-            $root . '/tests/mutate.php', 'tests/Tooling/MutationRuntimeContractTest.php',
-            '--filter=mutation workers keep positional tests',
-            '--cache-result', '--no-coverage', '--colors=never', '--compact',
+            $root . '/tests/mutate.php', 'tests/Parameter/ParameterTargetContractTest.php',
+            '--filter=prepared scalar checks preserve the original predicate',
+            $history, '--no-coverage', '--colors=never', '--compact',
         ];
         $ordinary = new Process([...$command, '--cache-directory=' . $directory . '/ordinary'], $root, [
             'PEST_MUTATION_TESTING' => false,
@@ -97,8 +100,8 @@ test('mutation workers leave the PHPUnit result cache untouched', function (): v
         $worker->mustRun();
 
         expect($worker->getOutput())->toContain('1 passed')
-            ->and(is_file($directory . '/ordinary/test-results'))->toBeTrue()
-            ->and(is_file($directory . '/worker/test-results'))->toBeFalse();
+            ->and(is_file($directory . '/ordinary/' . $filename))->toBeTrue()
+            ->and(is_file($directory . '/worker/' . $filename))->toBeFalse();
     } finally {
         new Filesystem()->remove($directory);
         if ($mutationActive) {

@@ -13,6 +13,7 @@ use Componenta\DI\Exception\NotFoundException;
 use Componenta\DI\Exception\ResolutionException;
 use Componenta\DI\Internal\AliasResolver;
 use Componenta\DI\Internal\ContainerEntryOperations;
+use Componenta\DI\Internal\ContainerProxyFactory;
 use Componenta\DI\Internal\CycleGuard;
 use Componenta\DI\Internal\DelegatorLookupScope;
 use Componenta\DI\Internal\DelegatorRegistry;
@@ -33,7 +34,14 @@ use Psr\Container\ContainerInterface;
 use Psr\Container\NotFoundExceptionInterface;
 use Throwable;
 
-/** PSR-11 container and fresh-resolution façade. */
+use function Componenta\DI\Internal\require_lazy_callback;
+use function Componenta\DI\Internal\snapshot_callable_slots;
+
+/**
+ * PSR-11 container and fresh-resolution façade.
+ *
+ * @phpstan-import-type LookupIds from ExternalLookupProbes
+ */
 final class Container extends ContainerEntryOperations implements
     ContainerInterface,
     FactoryInterface,
@@ -49,6 +57,8 @@ final class Container extends ContainerEntryOperations implements
     private readonly CycleGuard $cycleGuard;
     private ?CycleGuard $lookupGuard = null;
     private ?ExternalLookupProbes $providerProbes = null;
+    /** @var array<string,array<string,array{string,bool}>> Delegator ownership decisions that need the published registry. */
+    private array $pendingOwners = [];
     /** @var (Closure(string):void)|null */
     private ?Closure $recordSharedLookup = null;
     private readonly CycleGuard $resolvedEntryGuard;
@@ -75,6 +85,13 @@ final class Container extends ContainerEntryOperations implements
             $canonical = $routes->resolve($id);
             if (ProtectedServiceIds::contains($id) || ProtectedServiceIds::contains($canonical)) {
                 throw new InvalidConfigurationException(sprintf('Cannot register a service for protected DI id "%s".', $canonical));
+            }
+            if ($cache->hasBase($canonical)) {
+                throw new InvalidConfigurationException(sprintf(
+                    'Canonical DI id "%s" has multiple bindings. Service "%s" conflicts with an earlier service.',
+                    $canonical,
+                    $id,
+                ));
             }
             $cache->putBase($canonical, $service);
         }
@@ -128,11 +145,13 @@ final class Container extends ContainerEntryOperations implements
         $root = $resolver instanceof CompositeResolver ? $resolver : new CompositeResolver($resolver);
 
         $this->cache = $cache ?? new EntryCache();
-        $this->delegators = $delegators ?? new DelegatorRegistry($this, selectionLookups: $this->standaloneDelegatorLookups(...));
+        $this->delegators = $delegators ?? new DelegatorRegistry($this, selectionLookups: $this->selectionLookups(...));
         $this->externalContainers = $externalContainers;
         $this->cycleGuard = $cycleGuard ?? new CycleGuard();
         $this->resolvedEntryGuard = new CycleGuard();
-        $this->proxyFactory = $proxyFactory ?? new ProxyFactory();
+        $proxies = $proxyFactory instanceof ContainerProxyFactory
+            ? $proxyFactory
+            : new ContainerProxyFactory($proxyFactory ?? new ProxyFactory());
 
         $ownership = new RuntimeCollaboratorOwnership(
             $aliases,
@@ -145,6 +164,7 @@ final class Container extends ContainerEntryOperations implements
         // Attach the root and its collaborators after loading helpers, before publishing core values.
         $this->resolver = CompositeAttachment::toContainer($root, $ownership);
         $this->runtimeAuthority = $ownership->authority;
+        $this->proxyFactory = $proxies->forContainer($this->cycleGuard, $this->runtimeAuthority);
 
         // Supplied core seeds can reenter from destructors. Publish the complete
         // core only after every collaborator is ready, then release old values.
@@ -161,8 +181,7 @@ final class Container extends ContainerEntryOperations implements
     public function get(string $id): mixed
     {
         try {
-            if ($this->externalContainers === null && $this->cache->tryGetResolved($id, $entry)) {
-                ($this->recordSharedLookup)?->__invoke($id);
+            if ($this->externalContainers === null && $this->tryGetResolvedEntry($id, $entry, recordLookup: true)) {
                 return $entry;
             }
         } catch (Throwable $e) {
@@ -175,16 +194,18 @@ final class Container extends ContainerEntryOperations implements
     protected function getEntry(string $id, bool $requireResolvable): mixed
     {
         try {
-            $delegatorObservation = $this->delegatorLookups?->beginLookup($id);
+            $delegatorObservation = $this->delegatorLookups?->beginLookup($id, $requireResolvable);
+            if (isset($this->pendingOwners[$id])) {
+                $this->refreshOwners($id);
+            }
+            // A nested refresh can retire the old value before this lookup consumes it.
             $this->providerProbes?->trackLookup($id, requireResolvable: $requireResolvable);
             $entryId = null;
             if ($this->externalContainers !== null) {
                 $routingRevision = $this->aliases->revision;
                 $entryId = $this->aliases->resolve($id);
                 if (!ProtectedServiceIds::contains($id) && !ProtectedServiceIds::contains($entryId)) {
-                    $externalGuard = "\0external:" . $id;
-                    $lookupGuard = $this->lookupGuard ??= new CycleGuard();
-                    $lookupGuard->assertInactive($externalGuard);
+                    $this->cycleGuard->assertInactive(CycleGuard::externalKey($id));
                     $probes = $this->providerProbes ?? $this->externalLookupProbes();
                     $registry = $this->externalContainers;
                     $external = $registry->findOwning(
@@ -192,36 +213,28 @@ final class Container extends ContainerEntryOperations implements
                         $this->externalInspectionGuard($routingRevision),
                         $requireResolvable,
                         $probes,
+                        observeOwner: $delegatorObservation !== null,
                     );
                     // External has() may retarget aliases before local resolution.
                     if ($this->aliases->revision !== $routingRevision) {
                         $entryId = $this->aliases->resolve($id);
                     }
                     if ($external !== null && !ProtectedServiceIds::contains($entryId)) {
-                        $lookupGuard->enter($externalGuard, serviceId: $id);
-                        try {
-                            return $probes->retrieve($external, $id, $requireResolvable);
-                        } finally {
-                            $lookupGuard->leave($externalGuard);
-                        }
+                        $delegatorObservation?->__invoke($id, $requireResolvable, spl_object_id($external));
+                        return $this->retrieveExternal($probes, $external, $id, $requireResolvable);
                     }
                     $checkedProviderRevision = $registry->revision;
                 }
             }
 
-            if ($this->cache->tryGetResolved($id, $entry)) {
+            if ($this->tryGetResolvedEntry($id, $entry)) {
                 return $entry;
             }
 
             $entryId ??= $this->aliases->resolve($id);
             $aliasRevision = $this->aliases->revision;
-            $this->resolvedEntryGuard->enterShared($id);
-            try {
-                if ($this->tryResolveAndStore($id, $entryId, $entry)) {
-                    return $entry;
-                }
-            } finally {
-                $this->resolvedEntryGuard->leaveShared($id);
+            if ($this->tryResolveLocal($id, $entryId, $entry)) {
+                return $entry;
             }
 
             $checkedProviderRevision = isset($checkedProviderRevision) && !ProtectedServiceIds::contains($entryId)
@@ -242,6 +255,23 @@ final class Container extends ContainerEntryOperations implements
         }
 
         throw NotFoundException::forService($id);
+    }
+
+    private function retrieveExternal(
+        ExternalLookupProbes $probes,
+        ContainerInterface $external,
+        string $id,
+        bool $requireResolvable,
+    ): mixed {
+        $key = CycleGuard::externalKey($id);
+        $this->cycleGuard->enter($key, $this->runtimeAuthority, $id);
+        try {
+            $entry = $probes->retrieve($external, $id, $requireResolvable);
+            $this->cycleGuard->assertNotInitializing($entry, $id);
+            return $entry;
+        } finally {
+            $this->cycleGuard->leave($key, $this->runtimeAuthority);
+        }
     }
 
     private function tryResolveAfterMiss(
@@ -265,9 +295,7 @@ final class Container extends ContainerEntryOperations implements
                 $examinedId = $currentId;
                 $baseRevision = $this->cache->baseRevision($examinedId);
                 $declared = class_exists($examinedId, false);
-                $externalGuard = "\0external:" . $id;
-                $lookupGuard = $this->lookupGuard ??= new CycleGuard();
-                $lookupGuard->assertInactive($externalGuard);
+                $this->cycleGuard->assertInactive(CycleGuard::externalKey($id));
                 $probes = $this->providerProbes ?? $this->externalLookupProbes();
                 $external = $registry->findOwning(
                     $id,
@@ -279,13 +307,8 @@ final class Container extends ContainerEntryOperations implements
                 $currentId = $this->aliases->resolve($id);
                 if (!ProtectedServiceIds::contains($currentId)) {
                     if ($external !== null) {
-                        $lookupGuard->enter($externalGuard, serviceId: $id);
-                        try {
-                            $entry = $probes->retrieve($external, $id, $requireResolvable);
-                            return true;
-                        } finally {
-                            $lookupGuard->leave($externalGuard);
-                        }
+                        $entry = $this->retrieveExternal($probes, $external, $id, $requireResolvable);
+                        return true;
                     }
                     $checkedProviderRevision = $registry->revision;
                 }
@@ -295,7 +318,7 @@ final class Container extends ContainerEntryOperations implements
                     || (!$declared && class_exists($currentId, false));
             }
 
-            if ($this->cache->tryGetResolved($id, $entry)) {
+            if ($this->tryGetResolvedEntry($id, $entry)) {
                 return true;
             }
             if (!$localChanged) {
@@ -304,14 +327,50 @@ final class Container extends ContainerEntryOperations implements
 
             $entryId = $currentId;
             $this->rememberRetriedRoute($id, $entryId, $routes);
-            $this->resolvedEntryGuard->enterShared($id);
-            try {
-                if ($this->tryResolveAndStore($id, $entryId, $entry)) {
-                    return true;
-                }
-            } finally {
-                $this->resolvedEntryGuard->leaveShared($id);
+            if ($this->tryResolveLocal($id, $entryId, $entry)) {
+                return true;
             }
+        }
+    }
+
+    private function tryGetResolvedEntry(string $id, mixed &$entry, bool $recordLookup = false): bool
+    {
+        if (!$this->cache->tryGetResolved($id, $entry)) {
+            return false;
+        }
+        // A caller can catch a busy-entry exception and select a fallback based on this read.
+        if ($recordLookup) {
+            ($this->recordSharedLookup)?->__invoke($id);
+        }
+        $this->cycleGuard->assertNotInitializing($entry, $id);
+        return true;
+    }
+
+    private function tryResolveLocal(string $id, string $entryId, mixed &$entry): bool
+    {
+        $this->enterRequestedEntry($id, $entryId);
+        try {
+            // A failed delegation can leave the last reference to a replaced
+            // source here. Release it after the guard, inside getEntry's catch boundary.
+            if (!$this->tryResolveAndStore($id, $entryId, $resolved)) {
+                return false;
+            }
+            $entry = $resolved;
+            return true;
+        } finally {
+            $this->resolvedEntryGuard->leaveShared($id);
+        }
+    }
+
+    private function enterRequestedEntry(string $id, string $entryId): void
+    {
+        try {
+            $this->resolvedEntryGuard->enterShared($id);
+        } catch (CircularDependencyException $error) {
+            // The execution stack also includes fresh and deferred dependencies.
+            $this->cycleGuard->assertInactive(CycleGuard::delegatorKey($id));
+            $this->cycleGuard->assertInactive(CycleGuard::sourceKey($entryId));
+            throw $error;
         }
     }
 
@@ -345,7 +404,8 @@ final class Container extends ContainerEntryOperations implements
         if (!$this->cache->tryGetBase($entryId, $entry)) {
             // Aliases share source creation, but each requested id owns its
             // delegator pipeline and may read another id once the source exists.
-            $this->cycleGuard->enterShared($entryId, $this->runtimeAuthority);
+            $key = CycleGuard::sourceKey($entryId);
+            $this->cycleGuard->enterShared($key, $this->runtimeAuthority, $entryId);
             try {
                 $aliasRevision = $this->aliases->revision;
                 $selected = $this->resolver->selectShared(
@@ -365,18 +425,40 @@ final class Container extends ContainerEntryOperations implements
                     if ($selected === null) {
                         return false;
                     }
-                    $entry = $this->resolver->resolveSelectedShared($entryId, $selected);
+                    $entry = $this->resolver->resolveSelectedShared($entryId, $selected, $requestedId);
+                    $this->cycleGuard->assertNotInitializing($entry, $requestedId);
                     if ($this->cache->baseRevision($entryId) === $baseRevision && EntryLookupRevision::current() === $lookupRevision) {
                         $this->cache->putBase($entryId, $entry, $this->runtimeAuthority);
                         $baseRevision = $this->cache->baseRevision($entryId);
                     }
                 }
             } finally {
-                $this->cycleGuard->leaveShared($entryId, $this->runtimeAuthority);
+                $this->cycleGuard->leaveShared($key, $this->runtimeAuthority);
             }
+            // A factory replaced during its own call can release captures
+            // that start initializing the returned object.
+            unset($selected);
         }
 
-        $entry = $this->delegators->apply($requestedId, $entry, $this, $this->runtimeAuthority);
+        $this->cycleGuard->assertNotInitializing($entry, $requestedId);
+        if ($this->delegators->hasPipeline($requestedId)) {
+            $key = CycleGuard::delegatorKey($requestedId);
+            $this->cycleGuard->enter($key, $this->runtimeAuthority, $requestedId);
+            try {
+                $entry = $this->delegators->apply(
+                    $requestedId,
+                    $entry,
+                    $this,
+                    $this->runtimeAuthority,
+                    $this->cycleGuard,
+                    $this->externalContainers === null ? null : $this->selectionLookups(),
+                );
+                // Assigning the result can run the replaced source's destructor.
+                $this->cycleGuard->assertNotInitializing($entry, $requestedId);
+            } finally {
+                $this->cycleGuard->leave($key, $this->runtimeAuthority);
+            }
+        }
         // A factory or delegator may mutate bindings, including while suspended.
         // Its in-flight result must not repopulate an invalidated shared entry.
         // A nested lookup can also have selected a temporary route around an active provider.
@@ -399,8 +481,8 @@ final class Container extends ContainerEntryOperations implements
     protected function hasEntry(string $id, bool $requireResolvable): bool
     {
         try {
-            $delegatorObservation = $this->delegatorLookups?->beginLookup($id);
-            $this->providerProbes?->trackLookup($id, availability: true, requireResolvable: $requireResolvable);
+            $delegatorObservation = $this->delegatorLookups?->beginLookup($id, $requireResolvable);
+            $this->providerProbes?->trackLookup($id, 'availability', $requireResolvable);
             $entryId = $this->aliases->resolve($id);
             // Without external providers the canonical base already proves availability.
             // A protected route also takes precedence over external ownership checks.
@@ -424,12 +506,14 @@ final class Container extends ContainerEntryOperations implements
                         $this->externalInspectionGuard($routingRevision),
                         $requireResolvable,
                         $this->providerProbes ?? $this->externalLookupProbes(),
+                        observeOwner: $delegatorObservation !== null,
                     );
                     // External has() may retarget aliases before local availability checks.
                     if ($this->aliases->revision !== $routingRevision) {
                         $entryId = $this->aliases->resolve($id);
                     }
                     if ($external !== null && !ProtectedServiceIds::contains($entryId)) {
+                        $delegatorObservation?->__invoke($id, $requireResolvable, spl_object_id($external));
                         return true;
                     }
                     $checkedProviderRevision = $registry->revision;
@@ -585,12 +669,14 @@ final class Container extends ContainerEntryOperations implements
         }
         $this->invalidate($affectedId, $canonical, $retirement);
         $invalidated = $this->invalidateDeferredDelegators($affected, $retirement);
-        $this->providerProbes?->invalidate(
+        $recheck = $this->providerProbes?->invalidate(
             invalidated: $invalidated,
             canonicalBinding: $canonical,
             availabilityChanged: $availabilityChanged,
             baseValueChanged: !$sameScalarBase,
+            definitionChanged: $binding !== null,
         );
+        $this->deferOwnerChecks($recheck);
         $retirement->release();
     }
 
@@ -607,8 +693,10 @@ final class Container extends ContainerEntryOperations implements
     protected function makeEntry(string $entry, array|EntryParameters $params): object
     {
         try {
+            $this->providerProbes?->trackLookup($entry, 'definition');
             $resolved = $this->aliases->resolve($entry);
-            $this->cycleGuard->enter($resolved, $this->runtimeAuthority);
+            $key = CycleGuard::sourceKey($resolved);
+            $this->cycleGuard->enter($key, $this->runtimeAuthority, $resolved);
 
             try {
                 $instance = $this->resolver->resolve($resolved, $params);
@@ -617,9 +705,10 @@ final class Container extends ContainerEntryOperations implements
                     throw ResolutionException::forNonObject($resolved, get_debug_type($instance));
                 }
 
+                $this->cycleGuard->assertNotInitializing($instance, $entry);
                 return $instance;
             } finally {
-                $this->cycleGuard->leave($resolved, $this->runtimeAuthority);
+                $this->cycleGuard->leave($key, $this->runtimeAuthority);
             }
         } catch (ExceptionInterface $e) {
             throw $e;
@@ -641,13 +730,31 @@ final class Container extends ContainerEntryOperations implements
         return $this->callableExecutor->resolve($callable);
     }
 
-    public function makeLazy(string $class, callable $initializer): object
+    /**
+     * @template T of object
+     * @param class-string<T> $class
+     * @param (callable(T): void)|array{1:non-empty-string,0:non-empty-string|object} $initializer
+     * @return T
+     */
+    public function makeLazy(string $class, callable|array $initializer): object
     {
+        if (is_array($initializer)) {
+            $initializer = require_lazy_callback($initializer, 'Lazy initializer');
+        }
         return $this->proxyFactory->makeLazy($class, $initializer);
     }
 
-    public function makeProxy(string $class, callable $factory): object
+    /**
+     * @template TProxy of object
+     * @param class-string<TProxy> $class
+     * @param (callable(TProxy): object)|array{1:non-empty-string,0:non-empty-string|object} $factory
+     * @return TProxy
+     */
+    public function makeProxy(string $class, callable|array $factory): object
     {
+        if (is_array($factory)) {
+            $factory = require_lazy_callback($factory, 'Proxy factory');
+        }
         return $this->proxyFactory->makeProxy($class, $factory);
     }
 
@@ -684,9 +791,94 @@ final class Container extends ContainerEntryOperations implements
         }
 
         ($this->externalContainers ??= $externalContainers)->register($container, $this->runtimeAuthority);
-        $invalidated = $this->invalidateDeferredDelegators($affected['delegators'], $retirement);
-        $this->providerProbes?->invalidate(appending: true, invalidated: $invalidated, ownerChanges: $affected['lookups']);
+        $immediate = $affected['lookups'];
+        $this->deferOwnerChecks($affected['recheck']);
+        foreach ($affected['recheck'] as $mode => $ids) {
+            $immediate[$mode] = array_diff_key($immediate[$mode], $ids);
+        }
+        $invalidated = $this->invalidateDeferredDelegators($affected['delegators'], $retirement, $immediate);
+        $this->providerProbes?->invalidate(
+            appending: true,
+            invalidated: $invalidated,
+            ownerChanges: $affected['lookups'],
+            pending: $affected['pending'],
+        );
         $retirement->release();
+    }
+
+    /** @param LookupIds|null $decisions */
+    private function deferOwnerChecks(?array $decisions): void
+    {
+        $seen = [];
+        while ($decisions !== null && $decisions !== ExternalLookupProbes::EMPTY_IDS) {
+            $entries = [];
+            foreach ($decisions as $mode => $ids) {
+                foreach ($ids as $key => $_) {
+                    $id = (string) $key;
+                    if (isset($seen[$mode][$id])) {
+                        continue;
+                    }
+                    $seen[$mode][$id] = true;
+                    $changes = ExternalLookupProbes::EMPTY_IDS;
+                    $changes[$mode][$id] = true;
+                    foreach ($this->delegators->dependentEntries([$id], $changes) as $entry) {
+                        $this->pendingOwners[$entry][$mode . ':' . $id] = [$id, $mode === 'resolvable'];
+                        $entries[$entry] = true;
+                    }
+                }
+            }
+            // A different provider can consult an already cached chain via get().
+            $decisions = $entries === [] ? null : $this->providerProbes?->ownersReadingValues($entries);
+        }
+    }
+
+    private function refreshOwners(string $entry): void
+    {
+        $registry = $this->externalContainers;
+        if ($registry === null) {
+            return;
+        }
+        $probes = $this->providerProbes ?? $this->externalLookupProbes();
+        $guard = "\0owner:" . $entry;
+        $this->cycleGuard->enter($guard, $this->runtimeAuthority, $entry);
+        try {
+            while (($key = array_key_first($this->pendingOwners[$entry] ?? [])) !== null) {
+                [$id, $requireResolvable] = $this->pendingOwners[$entry][$key];
+                do {
+                    $membership = $registry->revision;
+                    $revision = EntryLookupRevision::current();
+                    $owner = $registry->findOwning(
+                        $id,
+                        fn(string $dependency): bool => !$this->isProtectedDependency($dependency),
+                        $requireResolvable,
+                        $probes,
+                        observeOwner: true,
+                    );
+                    // A concurrent append can supersede an ownership probe
+                    // even when it leaves the selected provider unchanged.
+                } while ($membership !== $registry->revision && isset($this->pendingOwners[$entry][$key]));
+                // A provider can publish unrelated values during has(). Only
+                // incomplete reads or changed owners invalidate this chain.
+                if (!isset($this->pendingOwners[$entry][$key])) {
+                    // A nested lookup or another Fiber already refreshed this chain.
+                    continue;
+                }
+                unset($this->pendingOwners[$entry][$key]);
+                if ($revision !== EntryLookupRevision::current() || $this->delegators->ownerChanged($id, $requireResolvable, $owner)) {
+                    $changes = ExternalLookupProbes::EMPTY_IDS;
+                    $changes[$requireResolvable ? 'resolvable' : 'psr'][$id] = true;
+                    $retirement = new MutationRetirement(null);
+                    $invalidated = $this->invalidateDeferredDelegators([$id], $retirement, $changes);
+                    $probes->invalidate(invalidated: $invalidated, ownerChanges: $changes);
+                    $retirement->release();
+                }
+            }
+            if (($this->pendingOwners[$entry] ?? []) === []) {
+                unset($this->pendingOwners[$entry]);
+            }
+        } finally {
+            $this->cycleGuard->leave($guard, $this->runtimeAuthority);
+        }
     }
 
     /**
@@ -711,7 +903,7 @@ final class Container extends ContainerEntryOperations implements
             }
         }
         if ($externalIds !== []) {
-            $this->providerProbes?->notify($externalIds, $affected);
+            $this->providerProbes?->notify($externalIds);
         }
         if ($affected === []) {
             return;
@@ -759,10 +951,11 @@ final class Container extends ContainerEntryOperations implements
             }
         }
         $invalidated = $this->invalidateDeferredDelegators($changedDependencies, $retirement);
-        $this->providerProbes?->invalidate(
+        $recheck = $this->providerProbes?->invalidate(
             invalidated: $invalidated,
             directChanges: $canonical === $previousTarget ? [] : $affected,
         );
+        $this->deferOwnerChecks($recheck);
         $retirement->release();
     }
 
@@ -770,6 +963,10 @@ final class Container extends ContainerEntryOperations implements
     public function delegator(string $id, callable|string|array $delegator): void
     {
         self::assertMutableId($id, 'delegator');
+        // Even the first mutation can autoload a helper before admission.
+        if (is_array($delegator)) {
+            $delegator = snapshot_callable_slots($delegator);
+        }
         $canonical = $this->aliases->resolve($id);
         if (ProtectedServiceIds::contains($id) || ProtectedServiceIds::contains($canonical)) {
             throw new InvalidConfigurationException(sprintf('Cannot decorate protected DI id "%s".', $id));
@@ -816,18 +1013,28 @@ final class Container extends ContainerEntryOperations implements
 
     private function invalidateRequested(string $id, string $canonical, MutationRetirement $retirement): void
     {
+        unset($this->pendingOwners[$id]);
         $this->cache->invalidateRequested($id, $canonical, $retirement, $this->runtimeAuthority);
         $this->delegators->invalidate($id, $retirement, $this->runtimeAuthority);
     }
 
     private function externalLookupProbes(): ExternalLookupProbes
     {
-        $probes = $this->providerProbes ??= new ExternalLookupProbes($this->aliases, $this->delegators);
+        $probes = $this->providerProbes ??= new ExternalLookupProbes(
+            $this->aliases,
+            $this->delegators,
+            fn(string $id, bool $resolvable): ?ContainerInterface => $this->externalContainers?->findOwning(
+                $id,
+                fn(string $dependency): bool => !$this->isProtectedDependency($dependency),
+                $resolvable,
+                $this->providerProbes ?? $this->externalLookupProbes(),
+            ),
+        );
         $this->recordSharedLookup ??= $probes->trackLookup(...);
         return $probes;
     }
 
-    private function standaloneDelegatorLookups(): DelegatorLookupScope
+    private function selectionLookups(): DelegatorLookupScope
     {
         if ($this->delegatorLookups === null) {
             $scope = $this->delegatorLookups = new DelegatorLookupScope();
@@ -887,11 +1094,15 @@ final class Container extends ContainerEntryOperations implements
 
     /**
      * @param iterable<string> $dependencyIds
+     * @param LookupIds|null $ownerChanges
      * @return list<string>
      */
-    private function invalidateDeferredDelegators(iterable $dependencyIds, MutationRetirement $retirement): array
-    {
-        $invalidated = $this->delegators->invalidateDependencies($dependencyIds, $retirement, $this->runtimeAuthority);
+    private function invalidateDeferredDelegators(
+        iterable $dependencyIds,
+        MutationRetirement $retirement,
+        ?array $ownerChanges = null,
+    ): array {
+        $invalidated = $this->delegators->invalidateDependencies($dependencyIds, $retirement, $this->runtimeAuthority, $ownerChanges);
         foreach ($invalidated as $entryId) {
             try {
                 $canonical = $this->aliases->resolve($entryId);

@@ -8,7 +8,6 @@ use Componenta\DI\Attribute\Composition\AttributeDefinitionRegistry;
 use Componenta\DI\Attribute\Composition\AttributePlanBuilder;
 use Componenta\DI\Exception\InvalidConfigurationException;
 use Componenta\DI\Object\ObjectPipeline;
-use Componenta\DI\ProxyFactory;
 use Componenta\DI\Resolver\Attribute\AttributeProcessor;
 use Componenta\DI\Resolver\Parameter\ParametersResolver;
 use Componenta\DI\Resolver\Target\ParameterTargetFactory;
@@ -26,7 +25,7 @@ final class ResolutionRuntime
     public readonly BootstrapResolutionGuard $bootstrapGuard;
     public readonly ParametersResolver $parameters;
     public readonly AttributeProcessor $attributeProcessor;
-    public readonly ProxyFactory $proxies;
+    public readonly ContainerProxyFactory $proxies;
     public readonly ObjectPipeline $objects;
 
     public function __construct(bool $targetedDiscovery = false)
@@ -37,7 +36,7 @@ final class ResolutionRuntime
         $this->bootstrapGuard = AttributePlanAccess::observeBootstrap($this->plans, $targets);
         $this->parameters = new ParametersResolver($this->plans, $targets);
         $this->attributeProcessor = new AttributeProcessor($this->plans);
-        $this->proxies = new ProxyFactory();
+        $this->proxies = new ContainerProxyFactory();
         $this->objects = new ObjectPipeline(
             $this->attributeProcessor,
             $this->parameters,

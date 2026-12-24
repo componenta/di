@@ -8,7 +8,9 @@ use Closure;
 use Componenta\DI\Definition\Definition;
 use Componenta\DI\Exception\CircularDependencyException;
 use Componenta\DI\Exception\ResolutionException;
+use Componenta\DI\Tests\Support\ForeignNotFoundException;
 use LogicException;
+use PHPUnit\Framework\Assert;
 use RuntimeException;
 use Throwable;
 
@@ -87,6 +89,44 @@ test('invokable constructor recursion preserves the original cycle diagnostic an
         Product::$construct = null;
     }
 })->with(['shared get' => false, 'fresh make' => true]);
+
+test('a missing PSR dependency in a constructor identifies the exact requested id', function (string $id, bool $alias, bool $invokable): void {
+    $di = container();
+    if ($id === __NAMESPACE__ . '\AlternateProduct' && !class_exists($id, false)) {
+        class_alias(Product::class, $id);
+    }
+    if ($invokable) {
+        $di->set($id, Definition::invokable(Product::class));
+    }
+    if ($alias) {
+        $di->alias('requested', $id);
+    }
+    $requested = $alias ? 'requested' : $id;
+    $cause = new ForeignNotFoundException('Missing dependency.');
+    Product::$construct = static fn(): never => throw $cause;
+    try {
+        $di->get($requested);
+        Assert::fail('Expected the constructor failure.');
+    } catch (ResolutionException $error) {
+        expect($error->serviceId)->toBe($requested)
+            ->and($error->getPrevious())->toBe($cause);
+    } finally {
+        Product::$construct = null;
+    }
+
+    $product = $di->get($requested);
+    expect($product)->toBeInstanceOf(Product::class)
+        ->and($di->get($id))->toBe($product);
+})->with([
+    'invokable definition' => [Product::class, true, true],
+    'autowired class' => [Product::class, true, false],
+    'fully qualified' => ['\\' . Product::class, false, false],
+    'different case' => [strtolower(Product::class), false, false],
+    'class alias' => [__NAMESPACE__ . '\AlternateProduct', false, false],
+    'alias to fully qualified' => ['\\' . Product::class, true, false],
+    'alias to different case' => [strtolower(Product::class), true, false],
+    'alias to class alias' => [__NAMESPACE__ . '\AlternateProduct', true, false],
+]);
 
 test('foreign invokable constructor failures retain their original cause and permit recovery', function (bool $fresh): void {
     $di = container();

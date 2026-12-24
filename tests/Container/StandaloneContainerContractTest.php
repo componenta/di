@@ -8,12 +8,17 @@ use Closure;
 use Componenta\Config\Config;
 use Componenta\Config\DependencyDefinitions;
 use Componenta\Config\Environment;
+use Componenta\DI\Attribute\Lazy;
+use Componenta\DI\Attribute\Proxy;
 use Componenta\DI\CallableExecutorInterface;
 use Componenta\DI\CallableResolver;
 use Componenta\DI\Container;
 use Componenta\DI\Definition\ReferenceDefinition;
+use Componenta\DI\Exception\AttributeCompositionException;
+use Componenta\DI\Exception\ConcurrentResolutionException;
 use Componenta\DI\Exception\InvalidConfigurationException;
 use Componenta\DI\Exception\NotFoundException;
+use Componenta\DI\Exception\ResolutionException;
 use Componenta\DI\Internal\AliasResolver;
 use Componenta\DI\Internal\ContainerConstruction;
 use Componenta\DI\Internal\CycleGuard;
@@ -23,6 +28,7 @@ use Componenta\DI\Resolver\Entry\CompositeResolver;
 use Componenta\DI\Resolver\Entry\EntryParameters;
 use Componenta\DI\Resolver\Entry\EntryResolverInterface;
 use Componenta\DI\Tests\Support\ContainerBuilder;
+use Componenta\DI\Tests\Support\ForeignNotFoundException;
 use Fiber;
 use LogicException;
 use Psr\Container\ContainerInterface;
@@ -214,6 +220,20 @@ test('standalone lazy and proxy creation uses the supplied proxy factory', funct
         ->and($proxy->value)->toBe('factory');
 });
 
+test('standalone construction rejects two supplied services for the same canonical id', function (): void {
+    $resolver = new CompositeResolver(new StandaloneEntryResolver());
+    $executor = (new ContainerBuilder())->build();
+    $aliases = ['public' => 'internal', 'internal' => 'source'];
+
+    expect(fn() => new Container($resolver, $executor, aliases: $aliases, services: ['source' => null, 'public' => false]))
+        ->toThrow(InvalidConfigurationException::class, 'Canonical DI id "source" has multiple bindings');
+
+    $container = new Container($resolver, $executor, aliases: $aliases, services: ['public' => null]);
+    expect($container->has('source'))->toBeTrue()
+        ->and($container->get('source'))->toBeNull()
+        ->and($container->get('public'))->toBeNull();
+});
+
 test('standalone shared lookups preserve supplied values through alias retarget and replacement', function (): void {
     $container = new Container(
         new StandaloneEntryResolver(),
@@ -357,8 +377,8 @@ final class StandaloneDecoratorExecutor implements CallableExecutorInterface
 {
     public Container $container;
 
-    /** @param Closure(Container):callable $select */
-    public function __construct(private readonly Closure $select) {}
+    /** @param array<string,Closure(Container):callable> $selectors */
+    public function __construct(private readonly array $selectors) {}
 
     public function call(mixed $callable, array $params = []): mixed
     {
@@ -367,10 +387,10 @@ final class StandaloneDecoratorExecutor implements CallableExecutorInterface
 
     public function resolve(mixed $callable): callable
     {
-        if ($callable !== 'selected.decorator') {
+        if (!is_string($callable) || !isset($this->selectors[$callable])) {
             throw new LogicException('Expected the application decorator token.');
         }
-        return ($this->select)($this->container);
+        return ($this->selectors[$callable])($this->container);
     }
 }
 
@@ -387,7 +407,7 @@ function standaloneDecorator(string $label): Closure
  */
 function standaloneDelegatedContainer(Closure $select, array $services, array $aliases = []): Container
 {
-    $executor = new StandaloneDecoratorExecutor($select);
+    $executor = new StandaloneDecoratorExecutor(['selected.decorator' => $select]);
     $container = new Container(new StandaloneEntryResolver(), $executor, aliases: $aliases, services: $services);
     $executor->container = $container;
     $container->delegator('product', 'selected.decorator');
@@ -402,6 +422,29 @@ function boundDecorator(Container $container, string $id): Closure
     }
     return $decorator;
 }
+
+test('a missing PSR dependency during delegator selection reports the requested entry and permits retry', function (): void {
+    $failure = new ForeignNotFoundException('Missing decorator dependency.');
+    $container = standaloneDelegatedContainer(
+        static fn(Container $di): Closure => $di->has('available')
+            ? standaloneDecorator('ready')
+            : throw $failure,
+        [],
+    );
+
+    try {
+        $container->get('product');
+        throw new LogicException('Expected the selection to fail.');
+    } catch (ResolutionException $error) {
+        expect($error->serviceId)->toBe('product')
+            ->and($error->getPrevious())->toBe($failure);
+    }
+
+    $container->set('available', true);
+    $product = $container->get('product');
+    expect($product)->toEqual(new StandaloneProduct(['decorator' => 'ready']))
+        ->and($container->get('product'))->toBe($product);
+});
 
 test('custom standalone delegators track the selected service and its current alias target', function (bool $nativeLookup): void {
     $container = standaloneDelegatedContainer(
@@ -428,6 +471,35 @@ test('custom standalone delegators track the selected service and its current al
     expect($container->get('product'))->toBe($second);
 })->with(['public get' => false, 'resolvable lookup' => true]);
 
+test('a busy cached dependency still invalidates the selected delegator when replaced', function (): void {
+    $di = standaloneDelegatedContainer(static function (Container $di): Closure {
+        try {
+            $di->get('dependency');
+        } catch (ConcurrentResolutionException) {
+            return standaloneDecorator('busy');
+        }
+        return standaloneDecorator('available');
+    }, []);
+    $job = $di->makeProxy(StandaloneProduct::class, static function (): StandaloneProduct {
+        Fiber::suspend('paused');
+        return new StandaloneProduct(['old']);
+    });
+    $di->set('dependency', $job);
+    expect($di->get('dependency'))->toBe($job);
+    $fiber = new Fiber(static fn(): array => $job->parameters);
+    expect($fiber->start())->toBe('paused');
+    try {
+        expect($di->get('product'))->toEqual(new StandaloneProduct(['decorator' => 'busy']));
+    } finally {
+        $fiber->resume();
+    }
+
+    $di->set('dependency', new StandaloneProduct(['replacement']));
+    $product = $di->get('product');
+    expect($product)->toEqual(new StandaloneProduct(['decorator' => 'available']))
+        ->and($di->get('product'))->toBe($product);
+});
+
 test('custom standalone delegators refresh a route selected by a previously missing binding', function (): void {
     $container = standaloneDelegatedContainer(
         static fn(Container $container): Closure => boundDecorator(
@@ -441,6 +513,50 @@ test('custom standalone delegators refresh a route selected by a previously miss
     $container->set('override.decorator', standaloneDecorator('override'));
 
     expect($container->get('product'))->toEqual(new StandaloneProduct(['decorator' => 'override']));
+});
+
+#[Lazy, Proxy]
+final class ConflictingDecorator
+{
+    public string $name = 'conflict';
+}
+
+test('standalone selection follows public availability when a provider knows an unresolvable entry', function (): void {
+    $container = standaloneDelegatedContainer(
+        static fn(Container $di): Closure => standaloneDecorator($di->has(ConflictingDecorator::class) ? 'known' : 'absent'),
+        [],
+    );
+    expect($container->get('product'))->toEqual(new StandaloneProduct(['decorator' => 'absent']));
+
+    $container->addContainer((new ContainerBuilder())->build());
+
+    expect($container->has(ConflictingDecorator::class))->toBeTrue();
+    $current = $container->get('product');
+    expect($current)->toEqual(new StandaloneProduct(['decorator' => 'known']))
+        ->and($container->get('product'))->toBe($current);
+});
+
+test('delegators sharing an id refresh only the routes taken over by a new provider', function (): void {
+    $executor = new StandaloneDecoratorExecutor([
+        'public' => static fn(Container $di): Closure => boundDecorator($di, ConflictingDecorator::class),
+        'optional' => static fn(Container $di): callable => new CallableResolver($di)->resolve(ConflictingDecorator::class),
+    ]);
+    $container = new Container(new CompositeResolver(), $executor, services: [
+        'first' => new StandaloneProduct([]),
+        'second' => new StandaloneProduct([]),
+        ConflictingDecorator::class => standaloneDecorator('local'),
+    ]);
+    $executor->container = $container;
+    $container->delegator('first', 'public');
+    $container->delegator('second', 'optional');
+    $optional = $container->get('second');
+    expect($container->get('first'))->toEqual(new StandaloneProduct(['decorator' => 'local']))
+        ->and($optional)->toEqual(new StandaloneProduct(['decorator' => 'local']));
+
+    $container->addContainer((new ContainerBuilder())->build());
+
+    expect(fn() => $container->get('first'))->toThrow(AttributeCompositionException::class)
+        ->and($container->get('second'))->toBe($optional);
 });
 
 test('nested standalone decoration preserves the dependencies of each selection', function (bool $inFiber): void {

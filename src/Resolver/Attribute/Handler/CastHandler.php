@@ -99,10 +99,10 @@ final class CastHandler extends PropertyValueHandlerScope implements AttributeHa
 
         try {
             if ($context->propertyClaimed($target)) {
-                $context->writeProperty(
-                    $target,
-                    $this->caster($attribute->name)->cast($context->readProperty($target)),
-                );
+                $caster = $this->caster($attribute->name);
+                $value = $context->readProperty($target);
+                ObjectCreationAccess::recheckParameters($context);
+                ObjectCreationAccess::writeCastResult($context, $target, $caster->cast($value));
                 return;
             }
 
@@ -123,11 +123,9 @@ final class CastHandler extends PropertyValueHandlerScope implements AttributeHa
             }
 
             $caster = $this->caster($attribute->name);
-            if ($hasValue) {
-                // Preparing the caster may reveal a source after the value was read.
-                ObjectCreationAccess::recheckParameters($context);
-            }
-            $context->writeProperty($target, $caster->cast($propertyValue));
+            // A provider can reveal a source on another field even for a default.
+            ObjectCreationAccess::recheckParameters($context);
+            ObjectCreationAccess::writeCastResult($context, $target, $caster->cast($propertyValue));
         } catch (ContainerExceptionInterface $e) {
             throw $e;
         } catch (Throwable $e) {

@@ -8,6 +8,7 @@ use Closure;
 use Componenta\Config\ContainerValue;
 use Componenta\Config\DependencyDefinitions;
 use Componenta\DI\Container;
+use Componenta\DI\Definition\Definition;
 use Componenta\DI\Exception\NotFoundException;
 use Componenta\DI\Tests\Support\ContainerBuilder;
 use Fiber;
@@ -218,16 +219,88 @@ test('a suspended lookup stops inspecting providers after its parent alias becom
         ->and($laterQueries)->toBe([]);
 })->with(['get' => false, 'has' => true]);
 
+function sourceProduct(ContainerValue $context): Product
+{
+    $source = $context->container->get('source');
+    if (!is_string($source)) {
+        throw new LogicException('Expected a string source.');
+    }
+    return new Product($source);
+}
+
+test('a local replacement affects sharing only when it changes the external ownership decision', function (string $changed): void {
+    $di = (new ContainerBuilder())
+        ->addServices(['source' => 'local', 'enabled' => true])
+        ->addFactory('consumer', sourceProduct(...))
+        ->build();
+    $di->addContainer(new OwnershipProvider(['source' => 'external'], static function (string $id) use ($di): bool {
+        if ($id !== 'source') {
+            return false;
+        }
+        $enabled = $di->get('enabled');
+        if (Fiber::getCurrent() !== null) {
+            Fiber::suspend('checked feature');
+        }
+        return $enabled === true;
+    }));
+
+    $lookup = new Fiber(static fn(): mixed => $di->get('consumer'));
+    expect($lookup->start())->toBe('checked feature');
+    $di->set($changed, false);
+    $lookup->resume();
+    $first = $lookup->getReturn();
+    expect($first)->toEqual(new Product('external'));
+
+    $current = $di->get('consumer');
+    if ($changed === 'enabled') {
+        expect($current)->toEqual(new Product('local'));
+    } else {
+        expect($current)->toBe($first);
+    }
+    expect($di->get('consumer'))->toBe($current);
+})->with(['observed binding' => 'enabled', 'independent binding' => 'unrelated']);
+
+test('ownership based on make follows the factory independently of its shared value', function (bool $replaceFactory): void {
+    $di = (new ContainerBuilder())
+        ->addService('source', 'local')
+        ->addFactory('feature', static fn(): Product => new Product('enabled'))
+        ->addFactory('consumer', sourceProduct(...))
+        ->build();
+    $di->addContainer(new OwnershipProvider(['source' => 'external'], static function (string $id) use ($di): bool {
+        if ($id !== 'source' || !$di->has('feature')) {
+            return false;
+        }
+        $feature = $di->make('feature');
+        if (Fiber::getCurrent() !== null) {
+            Fiber::suspend('created feature');
+        }
+        return $feature instanceof Product && $feature->value === 'enabled';
+    }));
+
+    $lookup = new Fiber(static fn(): mixed => $di->get('consumer'));
+    expect($lookup->start())->toBe('created feature');
+    $di->set('feature', $replaceFactory
+        ? Definition::factory(static fn(): Product => new Product('disabled'))
+        : new Product('disabled'));
+    $lookup->resume();
+    $first = $lookup->getReturn();
+    expect($first)->toEqual(new Product('external'))
+        ->and($di->get('feature'))->toEqual(new Product('disabled'));
+
+    $current = $di->get('consumer');
+    if ($replaceFactory) {
+        expect($current)->toEqual(new Product('local'));
+    } else {
+        expect($current)->toBe($first);
+    }
+    expect($di->get('consumer'))->toBe($current);
+})->with(['new definition' => true, 'shared value only' => false]);
+
 test('a factory does not share a fallback based on an ownership check before another provider was published', function (bool $readsRegistry, bool $inFiber): void {
     $di = (new ContainerBuilder())
         ->addService('source', 'local')
-        ->addFactory('consumer', static function (ContainerValue $context): Product {
-            $source = $context->container->get('source');
-            if (!is_string($source)) {
-                throw new LogicException('Expected a string source.');
-            }
-            return new Product($source);
-        })->build();
+        ->addFactory('consumer', sourceProduct(...))
+        ->build();
     $feature = new OwnershipProvider(['feature' => 'enabled']);
     $checks = 0;
     $di->addContainer(new OwnershipProvider(['source' => 'external'], static function (string $id) use ($di, $readsRegistry, &$checks): bool {
@@ -268,13 +341,8 @@ test('a factory does not share a fallback based on an ownership check before ano
 test('a factory does not share a positive owner that read the registry before publishing a provider', function (bool $readsBeforePublication): void {
     $di = (new ContainerBuilder())
         ->addService('source', 'local')
-        ->addFactory('consumer', static function (ContainerValue $context): Product {
-            $source = $context->container->get('source');
-            if (!is_string($source)) {
-                throw new LogicException('Expected a string source.');
-            }
-            return new Product($source);
-        })->build();
+        ->addFactory('consumer', sourceProduct(...))
+        ->build();
     $feature = new OwnershipProvider(['feature' => 'enabled']);
     $checks = 0;
     $di->addContainer(new OwnershipProvider(['source' => 'external'], static function (string $id) use ($di, $feature, $readsBeforePublication, &$checks): bool {

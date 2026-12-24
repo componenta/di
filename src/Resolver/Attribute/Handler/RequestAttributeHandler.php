@@ -15,7 +15,6 @@ use Componenta\DI\Internal\ResolutionMetadata;
 use Componenta\DI\Internal\Resolver\Entry\ConstructionParameters;
 use Componenta\DI\Internal\Resolver\Parameter\ParameterContextAccess;
 use Componenta\DI\Internal\Resolver\Parameter\Request\MappedRequestContext;
-use Componenta\DI\Internal\Resolver\Parameter\Request\MappedRequestParameterSourceGuard;
 use Componenta\DI\Internal\Resolver\Parameter\Request\MappedRequestPublication;
 use Componenta\DI\Internal\Resolver\Parameter\Request\MappedRequestResultCapture;
 use Componenta\DI\Internal\Resolver\Parameter\Request\RequestParameter;
@@ -29,7 +28,6 @@ use Componenta\DI\Resolver\Parameter\Request\MapperInterface;
 use Componenta\DI\Resolver\Parameter\Request\ParameterNameAwareExtractorInterface;
 use Componenta\DI\Resolver\Parameter\Request\RequestDataExtractorInterface;
 use Componenta\DI\Resolver\Target\ParameterTarget;
-use Componenta\Validation\Context;
 use Componenta\Validation\Provider\ValidationProviderInterface;
 use Componenta\Validation\ValidationEnforcer;
 use Psr\Http\Message\ServerRequestInterface;
@@ -37,6 +35,8 @@ use ReflectionIntersectionType;
 use ReflectionNamedType;
 use ReflectionType;
 use ReflectionUnionType;
+
+use function Componenta\DI\Internal\snapshot_argument_slots;
 
 /** Handles all request-source attributes on parameters. */
 final readonly class RequestAttributeHandler implements ParameterAttributeHandlerInterface
@@ -99,12 +99,13 @@ final readonly class RequestAttributeHandler implements ParameterAttributeHandle
                 ? $attribute->extractForParameter($request, $target->name)
                 : $attribute->extract($request);
 
-            if ($attribute instanceof CastableInterface && $attribute->cast !== null) {
-                $caster = $this->casterProvider->provide($attribute->cast);
+            $cast = $attribute instanceof CastableInterface ? $attribute->cast : null;
+            if ($cast !== null) {
+                $caster = $this->casterProvider->provide($cast);
                 if ($caster === null) {
                     throw ResolutionException::forParameter(
                         $target->reflection,
-                        reason: sprintf('caster "%s" is not registered', $attribute->cast),
+                        reason: sprintf('caster "%s" is not registered', $cast),
                     );
                 }
                 $value = $caster->cast($value);
@@ -178,7 +179,7 @@ final readonly class RequestAttributeHandler implements ParameterAttributeHandle
         $data = $mapper->transform($rawData);
         if ($afterMap !== null) {
             // Keep the detached argument alive until the mapping frame completes.
-            $argument = ResolutionMetadata::invocationSlots($data);
+            $argument = snapshot_argument_slots($data);
             $data = $callbacks($afterMap, $argument);
             if (!is_array($data)) {
                 throw ResolutionException::forParameter(
@@ -194,12 +195,12 @@ final readonly class RequestAttributeHandler implements ParameterAttributeHandle
             return $data;
         }
 
-        MappedRequestParameterSourceGuard::assertNoConflicts($typeName, $data);
         $publication = new MappedRequestPublication();
-        $provenance = new MappedRequestContext($data, $publication);
+        $provenance = new MappedRequestContext($data, $publication, $typeName);
         $parameters = RequestParameter::with(ResolutionMetadata::publicParameters($data), $request);
 
-        return ConstructionParameters::capture($parameters, $provenance)->forwardTo($this->factory, $typeName);
+        $input = ConstructionParameters::capture($parameters, $provenance);
+        return $input->forwardTo($this->factory, $typeName);
     }
 
     /** @return class-string|null */
@@ -250,23 +251,7 @@ final readonly class RequestAttributeHandler implements ParameterAttributeHandle
             return;
         }
 
-        if (class_exists(ValidationEnforcer::class)) {
-            (new ValidationEnforcer($validator))->enforce($data);
-            return;
-        }
-
-        self::enforceWithLegacyContext($validator->validate(...), $data);
-    }
-
-    /** @param array<string|int,mixed> $data */
-    private static function enforceWithLegacyContext(Closure $validate, array $data): void
-    {
-        if (!class_exists(Context::class)) {
-            throw new InvalidConfigurationException('Request validation requires a validation enforcer or context.');
-        }
-
-        // Validation 3 passes its context to a different validator signature.
-        $validate($data, Context::throwOnFailure());
+        (new ValidationEnforcer($validator))->enforce($data);
     }
 
     /** @param array<string|int,mixed> $data */

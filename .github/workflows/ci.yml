@@ -19,16 +19,13 @@ concurrency:
 
 jobs:
   check:
-    name: PHP ${{ matrix.php }} with Validation ${{ matrix.validation }}
+    name: PHP ${{ matrix.php }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         php:
           - '8.5'
-        validation:
-          - '^3.1'
-          - '^4.0'
 
     steps:
       - name: Checkout
@@ -49,9 +46,7 @@ jobs:
         with:
           packages: config
       - name: Install dependencies
-        env:
-          DI_VALIDATION_CONSTRAINT: ${{ matrix.validation }}
-        run: composer update --with "componenta/validation:$DI_VALIDATION_CONSTRAINT" --no-interaction --no-progress --prefer-dist
+        run: composer update --no-interaction --no-progress --prefer-dist
 
       - name: Audit dependencies
         if: matrix.php == '8.5'
@@ -62,6 +57,9 @@ jobs:
 
       - name: Run checks
         run: composer check
+
+      - name: Check release scripts
+        run: composer check-release
 
   native-trait-callables:
     name: Native trait callables PHP 8.5.13

@@ -21,8 +21,30 @@ use ReflectionMethod;
 use ReflectionNamedType;
 use ReflectionParameter;
 use ReflectionProperty;
+use ReflectionReference;
 use ReflectionType;
 use Throwable;
+use TypeError;
+
+/**
+ * Detach argument slots before even the first metadata autoload. Keep nested
+ * references, object identity, order and the next numeric index unchanged.
+ * @internal
+ * @template TKey of array-key
+ * @template TValue
+ * @param array<TKey,TValue> $parameters
+ * @return array<TKey,TValue>
+ */
+function snapshot_argument_slots(array $parameters): array
+{
+    $referenced = [];
+    foreach ($parameters as $key => $value) {
+        if (ReflectionReference::fromArrayElement($parameters, $key) !== null) {
+            $referenced[$key] = $value;
+        }
+    }
+    return $referenced === [] ? $parameters : array_replace($parameters, $referenced);
+}
 
 /**
  * DI's probe preserves its strict-by-default abstract-dispatch policy.
@@ -32,6 +54,30 @@ use Throwable;
 function is_public_callable(mixed $candidate, bool $deferAbstractDispatch = false): bool
 {
     return CallableInspector::tryInspect($candidate, $deferAbstractDispatch) !== null;
+}
+
+/**
+ * Method pairs use numeric keys regardless of insertion order.
+ * @internal
+ * @phpstan-assert-if-true array{1:non-empty-string,0:non-empty-string|object} $candidate
+ */
+function is_method_pair(mixed $candidate): bool
+{
+    return is_array($candidate)
+        && count($candidate) === 2
+        && isset($candidate[0], $candidate[1])
+        && (is_object($candidate[0]) || (is_string($candidate[0]) && $candidate[0] !== ''))
+        && is_string($candidate[1])
+        && $candidate[1] !== '';
+}
+
+/**
+ * @internal
+ * @phpstan-assert-if-true array{1:non-empty-string,0:non-empty-string} $candidate
+ */
+function is_service_method_pair(mixed $candidate): bool
+{
+    return is_method_pair($candidate) && is_string($candidate[0]);
 }
 
 /**
@@ -56,6 +102,31 @@ function snapshot_callable_slots(array $value): array
 function require_public_callable(callable $callable): mixed
 {
     return $callable;
+}
+
+/**
+ * @internal
+ * @param array<array-key, mixed> $callback
+ * @return callable
+ */
+function require_lazy_callback(array $callback, string $role, bool $retainReceiver = false): mixed
+{
+    if (is_qualified_method_pair($callback)) {
+        // Capture once. Native allocation would validate the qualified array
+        // again, and a userland adapter would try to invoke a literal method name.
+        $receiver = $callback[0];
+        $selected = try_capture_qualified_callable($callback, deferAbstractDispatch: false);
+        if ($retainReceiver && is_object($receiver) && $selected !== null) {
+            // @phpstan-ignore closure.unusedUse (Keep the receiver alive until native initialization even for static methods.)
+            return static function (object $entry) use ($selected, $receiver): mixed {
+                // Native initialization passes the instance by value, even to a reference parameter.
+                return call_user_func($selected, $entry);
+            };
+        }
+    } else {
+        $selected = CallableInspector::tryInspect($callback, deferAbstractDispatch: false);
+    }
+    return $selected ?? throw new TypeError($role . ' must be a valid PHP callable.');
 }
 
 /**

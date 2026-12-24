@@ -13,6 +13,7 @@ use Componenta\DI\Exception\ResolutionException;
 use Componenta\DI\FactoryInterface;
 use Componenta\DI\Internal\EntryLookupRevision;
 use Componenta\DI\Internal\MakeHandlerScope;
+use Componenta\DI\Internal\ResolutionDiagnostics;
 use Componenta\DI\Internal\Resolver\Parameter\ParameterContextAccess;
 use Componenta\DI\Object\CreationStrategy;
 use Componenta\DI\ProxyFactoryInterface;
@@ -248,17 +249,21 @@ final class MakeHandler extends MakeHandlerScope implements AttributeHandlerInte
                 $lookupRevision = EntryLookupRevision::current();
                 $backing = $this->factory->make($config['entry'], $config['params']);
                 $proxyClass = $config['proxyClass'];
-                if (!$backing instanceof $proxyClass) {
-                    $cause = new LogicException(sprintf(
-                        'Virtual proxy backing entry "%s" must be an instance of "%s"; got "%s".',
-                        $config['entry'],
-                        $proxyClass,
-                        $backing::class,
-                    ));
+                try {
+                    if (!$backing instanceof $proxyClass) {
+                        $cause = new LogicException(sprintf(
+                            'Virtual proxy backing entry "%s" must be an instance of "%s"; got "%s".',
+                            $config['entry'],
+                            $proxyClass,
+                            $backing::class,
+                        ));
 
-                    throw ResolutionException::forService($config['entry'], $cause);
+                        throw ResolutionException::forService($config['entry'], $cause);
+                    }
+                    EntryLookupRevision::assertCompleteSince($lookupRevision, $config['entry']);
+                } catch (ResolutionException $failure) {
+                    ResolutionDiagnostics::rejectProxyResult($config['entry'], $backing, $failure);
                 }
-                EntryLookupRevision::assertCompleteSince($lookupRevision, $config['entry']);
                 return $backing;
             },
         );

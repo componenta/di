@@ -51,6 +51,10 @@ public function target(ReflectionParameter $parameter): ParameterTarget;
 
 The readable `$isSealed` property indicates whether registration is closed. Higher integer priorities are evaluated first; ties preserve insertion order. `add()` changes the resolver chain before `seal()`. `resolve()` accepts a list of reflected parameters; `targets()` prepares their reusable target descriptions; `resolveTargets()` runs those descriptions with supplied arguments. The standard `ContainerFactory` assembles and seals its own chain.
 
+Both `resolve()` and `resolveTargets()` read the supplied argument values before discovering metadata. Reassigning a referenced element during autoload affects the caller and subsequent calls. The current call keeps its original value. Objects retain their identity and references inside nested arrays remain live.
+
+A custom resolver can make a nested call to the same target. Each call has its own resolved arguments. If the nested resolver throws a `LogicException`, the caller receives a `ResolutionException` with the parameter name and the original exception as its cause.
+
 ## Built-in resolvers
 
 Each implements `ParameterResolverInterface` with `supports()` and `resolveParameter()`:

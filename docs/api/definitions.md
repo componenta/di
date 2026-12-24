@@ -16,6 +16,16 @@ The factory runtime supplies `(ContainerValue $context, array $params)` as two p
 
 Both factory descriptor entry points copy the receiver and method of a callable array before PHP validates it. The descriptor keeps the selected route and the identity of an object receiver. An invalid callable array raises `TypeError`.
 
+When registering a factory as a method pair, use key `0` for the receiver and key `1` for the method. Either insertion order works, including when the receiver is a service ID. Extra keys are invalid.
+
+The same keys apply to `delegator()`, entries in a configured delegator list, and factories for parameter resolvers and attribute definitions. For example, `[1 => 'decorate', 0 => 'owner.service']` selects `decorate` on `owner.service`. Put the pair inside the delegator list as a single entry.
+
+Registration checks the signatures of closures, callable objects and available method pairs. If `set()` rejects the signature, the previous definition and shared result remain available. Strings and deferred service methods are checked when the product is requested.
+
+If the callable check returns false, `InvalidConfigurationException` names the product and the configured factory route. If PHP throws an error during this check at resolution time, `ResolutionException` retains it as the previous exception. When signature validation rejects a parameter type, the message includes its position, name and declared type.
+
+After a failed invocation, the next request can retry the same factory or use its replacement. Replacing the factory service affects future calls to `make()` and leaves an already shared product in place. To replace that product too, register a new definition for the product ID. See [runtime behavior](../guide/runtime.md).
+
 ## ClassDefinition
 
 `ClassDefinition` provides explicit constructor arguments, ordered configured method calls and optional type-based fallback:
@@ -57,7 +67,9 @@ For fixed parameters of the constructor and reflected public methods, the lookup
 
 Explicit `null` is a supplied argument. Unmatched configured keys fail for a non-variadic signature; unmatched runtime keys are not forwarded to a non-variadic constructor. Type-name keys do not provide type-based overrides. Configured nested arrays resolve reference descriptors recursively, while runtime values remain literal. An override avoids resolving the replaced configured value. Cyclic configured arrays are rejected.
 
-For variadic signatures, remaining configured and runtime arguments are combined by key (runtime wins on the same key). Numeric keys are processed in ascending order as positional trailing arguments, followed by named arguments. When positional trailing arguments require preceding omitted arguments, PHP defaults are supplied as needed; a missing required argument fails. Named trailing arguments can preserve omission of earlier optional parameters. Variadic elements are not individually autowired. Unlike the reflected parameter-injection pipeline, this definition uses native trailing arguments; it does not expand an array just because its key is the variadic parameter name.
+For a variadic constructor or public method, DI combines the remaining arguments by key. A runtime value overrides the configured value at the same key. DI resolves configured references in argument order, first by ascending integer key, then by named key in insertion order. If a reference fails, DI stops before looking up later arguments.
+
+Positional arguments after an omitted parameter require its PHP default. A missing required argument fails. Named arguments can leave earlier optional parameters omitted. Variadic elements are not individually autowired. An array passed under the variadic parameter's name remains a single named argument.
 
 `ClassDefinition` calls an accessible constructor and configured methods directly; it **never executes DI attribute handlers** on the class, properties, constructor parameters, or configured methods. If construction fails, the unsuccessful result is not shared.
 

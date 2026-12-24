@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace Componenta\DI\Tests\Support;
 
+use Closure;
 use Componenta\Config\Config;
 use Componenta\Config\DependencyDefinitions;
 use Componenta\Config\Environment;
 use Componenta\DI\Container;
 use Componenta\DI\ContainerFactory;
+use Componenta\DI\Exception\ResolutionException;
 use Componenta\DI\Internal\ContainerAssembly;
 use Componenta\DI\Internal\ResolutionRuntime;
+use Pest\Mutate\Support\StreamWrapper;
 use PHPUnit\Framework\Assert;
 use RuntimeException;
 use Symfony\Component\Process\Process;
@@ -65,6 +68,17 @@ function fixtureInstance(mixed $value, string $type): object
     return $value;
 }
 
+function sourceFailure(Closure $attempt): ResolutionException
+{
+    try {
+        $attempt();
+    } catch (ResolutionException $failure) {
+        return $failure;
+    }
+
+    Assert::fail('Expected injection to fail before the target was available.');
+}
+
 /**
  * Runs an isolated PHP fixture, including cases with expected engine failures.
  *
@@ -72,29 +86,46 @@ function fixtureInstance(mixed $value, string $type): object
  */
 function runPhpFixture(string ...$arguments): array
 {
-    $process = new Process([PHP_BINARY, '-n', ...$arguments], timeout: 30.0);
-    $code = $process->run();
+    // Pest takes a blocking shared lock even when WindowsPipes asks for a non-blocking lock.
+    // The child inherits the mutation environment and loads the replacement itself.
+    $restore = PHP_OS_FAMILY === 'Windows' && getenv('PEST_MUTATION_TESTING') !== false
+        && class_exists(StreamWrapper::class, false);
+    if ($restore) {
+        StreamWrapper::disable();
+    }
+    try {
+        $process = new Process([PHP_BINARY, '-n', ...$arguments], timeout: 30.0);
+        $code = $process->run();
 
-    return ['code' => $code, 'stdout' => $process->getOutput(), 'stderr' => $process->getErrorOutput()];
+        return ['code' => $code, 'stdout' => $process->getOutput(), 'stderr' => $process->getErrorOutput()];
+    } finally {
+        if ($restore) {
+            StreamWrapper::enable();
+        }
+    }
+}
+
+/** @return array<array-key, mixed> */
+function runJsonFixture(string ...$arguments): array
+{
+    $process = runPhpFixture(...$arguments);
+    Assert::assertSame(0, $process['code'], $process['stderr'] . $process['stdout']);
+    Assert::assertSame('', $process['stderr']);
+    $result = json_decode($process['stdout'], true, flags: JSON_THROW_ON_ERROR);
+    Assert::assertIsArray($result);
+
+    return $result;
 }
 
 /** @return array<array-key, mixed> */
 function runContainerFixture(string $fixture, string ...$arguments): array
 {
     $root = dirname(__DIR__, 2);
-    $process = new Process([
-        PHP_BINARY,
-        '-n',
+
+    return runJsonFixture(
         $root . '/tests/Fixtures/' . $fixture,
         $root . '/vendor/autoload.php',
         $root . '/src',
         ...$arguments,
-    ], timeout: 30.0);
-    $process->mustRun();
-
-    Assert::assertSame('', $process->getErrorOutput(), 'Unexpected stderr from ' . $fixture);
-    $result = json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
-    Assert::assertIsArray($result);
-
-    return $result;
+    );
 }

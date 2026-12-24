@@ -43,12 +43,46 @@ final class CycleGuard
         $this->mainOwner = new \stdClass();
     }
 
+    // User IDs are opaque and can themselves include any of these prefixes.
+    public static function sourceKey(string $id): string
+    {
+        return 'source:' . $id;
+    }
+
+    public static function delegatorKey(string $id): string
+    {
+        return 'delegator:' . $id;
+    }
+
+    public static function deferredKey(object $entry): string
+    {
+        return 'deferred:' . spl_object_id($entry);
+    }
+
+    public static function externalKey(string $id): string
+    {
+        return 'external:' . $id;
+    }
+
     public function contains(string $id): bool
     {
         $execution = Fiber::getCurrent();
         return $execution === null
             ? isset($this->resolving[$id])
             : isset($this->fiberStacks[$execution][$id]);
+    }
+
+    /** A cached ghost or proxy can be in flight under any number of service IDs. */
+    public function assertNotInitializing(mixed $entry, string $id): void
+    {
+        if ($this->sharedOwners === [] || !is_object($entry)) {
+            return;
+        }
+        $key = self::deferredKey($entry);
+        if (isset($this->sharedOwners[$key])) {
+            $this->assertInactive($key);
+            throw ConcurrentResolutionException::forService($id);
+        }
     }
 
     /** Checks for a cycle without adding another step to the resolution stack. */
@@ -96,7 +130,7 @@ final class CycleGuard
         $this->leaveContext($id, Fiber::getCurrent());
     }
 
-    public function enterShared(string $id, ?object $authority = null): void
+    public function enterShared(string $id, ?object $authority = null, ?string $serviceId = null): void
     {
         RuntimeCollaboratorOwnership::assertWritable($this, $authority);
         $execution = Fiber::getCurrent();
@@ -118,13 +152,13 @@ final class CycleGuard
         }
 
         if ($owner !== null && !$this->ownedBy($owner, $execution)) {
-            throw ConcurrentResolutionException::forService($id);
+            throw ConcurrentResolutionException::forService($serviceId ?? $id);
         }
 
         if ($execution === null) {
-            $this->resolving[$id] = $id;
+            $this->resolving[$id] = $serviceId ?? $id;
         } else {
-            $stack[$id] = $id;
+            $stack[$id] = $serviceId ?? $id;
             $this->fiberStacks[$execution] = $stack;
         }
         $this->sharedOwners[$id] = $execution === null

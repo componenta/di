@@ -10,9 +10,9 @@ use Throwable;
 /**
  * Raised when a delegator (decorator callable) attached to an entry fails.
  *
- * Existing Componenta DI exceptions pass through unchanged. Any foreign
- * throwable, including a foreign PSR-11 container exception, is preserved as
- * the previous exception of this type.
+ * The container handles missing dependencies at the lookup boundary.
+ * Other Componenta DI exceptions pass through unchanged. Other foreign
+ * throwables are preserved as the previous exception of this type.
  */
 final class DelegatorException extends RuntimeException implements ExceptionInterface
 {

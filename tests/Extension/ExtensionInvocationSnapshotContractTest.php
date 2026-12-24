@@ -124,11 +124,12 @@ function extensionContainer(bool $attribute, mixed $specification, array $sectio
     return container($sections);
 }
 
-test('extension invocation retains its selected route while resolving the factory owner', function (bool $attribute): void {
+test('extension invocation retains its selected route while resolving the factory owner', function (bool $attribute, bool $reversed): void {
     $original = new ExtensionFactory($attribute, 'original');
     $owner = 'extension.owner';
     $method = 'first';
-    $di = extensionContainer($attribute, [&$owner, &$method], [
+    $specification = $reversed ? [1 => &$method, 0 => &$owner] : [&$owner, &$method];
+    $di = extensionContainer($attribute, $specification, [
         ConfigKey::SERVICES => ['replacement.owner' => new ExtensionFactory($attribute, 'replacement')],
         ConfigKey::FACTORIES => [
             'extension.owner' => static function () use ($original, &$owner, &$method): ExtensionFactory {
@@ -143,7 +144,7 @@ test('extension invocation retains its selected route while resolving the factor
     expect($di->call(static fn(#[SelectedValue] string $selected): string => $selected))->toBe('updated business state:first')
         ->and($owner)->toBe('replacement.owner')
         ->and($method)->toBe('alternate');
-})->with(['parameter resolver' => false, 'attribute definition' => true]);
+})->with(['parameter resolver' => false, 'attribute definition' => true])->with(['ordered' => false, 'reversed' => true]);
 
 test('extension invocation captures routing before callable inspection can autoload application code', function (bool $attribute): void {
     $requested = __NAMESPACE__ . '\\AutoloadedFactory_' . bin2hex(random_bytes(5));

@@ -13,18 +13,26 @@ use Psr\Container\ContainerInterface;
  *
  * @phpstan-import-type LookupReads from ExternalLookupProbes
  * @phpstan-import-type LookupIds from ExternalLookupProbes
- * @phpstan-type AffectedDependencies array{delegators:list<string>,lookups:LookupIds}
+ * @phpstan-import-type PendingOwners from ExternalLookupProbes
+ * @phpstan-type AffectedDependencies array{delegators:list<string>,lookups:LookupIds,recheck:LookupIds,pending:PendingOwners}
  * @phpstan-type ProbeAnswer array{result:bool,registryRevision:?int,reads:LookupReads}
  * @phpstan-type ProbeMemo array<array-key,array<int,array{requireResolvable:bool,membership:int,ownership:int,answer:ProbeAnswer}>>
  * @internal
  */
 final class ExternalDependencyInspection
 {
-    private const array NONE_AFFECTED = ['delegators' => [], 'lookups' => ExternalLookupProbes::EMPTY_IDS];
+    private const array NONE_AFFECTED = [
+        'delegators' => [],
+        'lookups' => ExternalLookupProbes::EMPTY_IDS,
+        'recheck' => ExternalLookupProbes::EMPTY_IDS,
+        'pending' => [],
+    ];
 
     private int $ownershipRevision = 0;
     /** @var array<string,int> Ownership revisions for IDs examined by this registration. */
     private array $observedOwnershipRevisions = [];
+    /** @var array<string,LookupReads> Reads supporting positive claims until registration completes. */
+    public private(set) array $claimReads = [];
 
     /**
      * @param Closure():?ExternalContainerRegistry $registry Reads the current registry after reentrant callbacks.
@@ -41,32 +49,33 @@ final class ExternalDependencyInspection
     public function takenOverBy(ContainerInterface $container): array
     {
         // Reads performed by the ownership callbacks below do not extend this registration.
-        $activeReads = $this->lookupProbes->pendingRetrievalDependencies();
+        $currentReads = $this->lookupProbes->currentRetrievalDependencies();
         return $this->lookupProbes->duringRegistration(
-            fn(): array => $this->inspectDependencies($container, $activeReads),
-            $this->noteOwnershipChanges(...),
+            fn(): array => $this->inspectDependencies($container, $currentReads),
+            $this,
         );
     }
 
     /** @param non-empty-list<string> $ids */
-    private function noteOwnershipChanges(array $ids): void
+    public function noteOwnershipChanges(array $ids): void
     {
-        ++$this->ownershipRevision;
         foreach ($ids as $id) {
             if (isset($this->observedOwnershipRevisions[$id])) {
-                $this->observedOwnershipRevisions[$id] = $this->ownershipRevision;
+                $this->observedOwnershipRevisions[$id] = ++$this->ownershipRevision;
             }
         }
     }
 
     /**
-     * @param LookupIds $activeReads
+     * @param LookupIds $currentReads
      * @return AffectedDependencies
      */
-    private function inspectDependencies(ContainerInterface $container, array $activeReads): array
+    private function inspectDependencies(ContainerInterface $container, array $currentReads): array
     {
+        $activeReads = $this->lookupProbes->pendingRetrievalDependencies($currentReads, $this);
         $mayInspect = $this->mayInspect(...);
         $candidates = [];
+        $owners = [];
         $inspected = [];
         $membershipEvidence = [];
         $reads = [];
@@ -76,6 +85,10 @@ final class ExternalDependencyInspection
             $targets = $this->targets($activeReads);
             $initialProbes = [];
             foreach ($targets as $key => [$id, $requireResolvable]) {
+                // A previous callback can retire the read that put this ID in the snapshot.
+                if (!$this->needsInspection($id, $requireResolvable, $currentReads)) {
+                    continue;
+                }
                 $bothModes = isset($targets['r:' . $id], $targets['p:' . $id]);
                 $membershipRevision = $this->lookupProbes->membershipRevision;
                 $dependencyRevision = $this->observedOwnershipRevisions[$id] ??= 0;
@@ -85,7 +98,7 @@ final class ExternalDependencyInspection
                 ) {
                     continue;
                 }
-                unset($candidates[$key], $membershipEvidence[$key], $reads[$key]);
+                unset($candidates[$key], $membershipEvidence[$key], $reads[$key], $this->claimReads[$key], $owners[$key]);
                 $inspected[$key] = $dependencyRevision;
                 if (!$this->mayInspect($id)) {
                     $pending[$key] = $id;
@@ -105,7 +118,12 @@ final class ExternalDependencyInspection
                     $pending[$key] = $id;
                     continue;
                 }
+                if (!$this->needsInspection($id, $requireResolvable, $currentReads)) {
+                    unset($inspected[$key]);
+                    continue;
+                }
                 $reads[$key] = $ownership['reads'];
+                $owners[$key] = $ownership['result'];
                 if ($ownership['result'] !== null) {
                     // A later append can change the owner that blocked candidate inspection.
                     $membershipEvidence[$key] = $this->lookupProbes->membershipRevision;
@@ -126,8 +144,11 @@ final class ExternalDependencyInspection
                     }
                     $answerRevision = $answer['registryRevision'];
                     if (!$answer['result'] || ($answerRevision !== null && $answerRevision < $this->lookupProbes->membershipRevision)) {
-                        // An already superseded candidate answer is stale in either direction.
+                        // A change during this probe can invalidate either answer.
                         $membershipEvidence[$key] = $answerRevision;
+                    } elseif ($answerRevision !== null) {
+                        // Later registrations only need to reopen a claim if they take over a read.
+                        $this->claimReads[$key] = $answer['reads'];
                     }
                     if ($answer['result']) {
                         $candidates[$key] = [$id, $requireResolvable];
@@ -142,10 +163,13 @@ final class ExternalDependencyInspection
             // callbacks can publish further containers.
             $dependencies = self::NONE_AFFECTED;
             $protectedCandidates = [];
+            $inactiveCandidates = [];
             $finalProbes = [];
             $revision = $this->currentRegistry()->revision ?? 0;
             foreach ($candidates as $key => [$id, $requireResolvable]) {
-                if ($requireResolvable && !$this->delegators->dependsOn($id) && !isset($activeReads['resolvable'][$id])) {
+                $mode = $requireResolvable ? 'resolvable' : 'psr';
+                if (!$this->needsInspection($id, $requireResolvable, $currentReads)) {
+                    $inactiveCandidates[$key] = true;
                     continue;
                 }
                 if (!$this->mayInspect($id)) {
@@ -154,6 +178,7 @@ final class ExternalDependencyInspection
                 }
                 $bothModes = isset($targets['r:' . $id], $targets['p:' . $id]);
                 $ownership = $this->inspectExisting($this->currentRegistry(), $id, $mayInspect, $requireResolvable, $bothModes, $finalProbes);
+                $owners[$key] = $ownership['result'];
                 $reads[$key] = self::mergeReads($reads[$key], $ownership['reads']);
                 if ($this->currentRegistry()?->contains($container) === true) {
                     return self::NONE_AFFECTED;
@@ -163,30 +188,57 @@ final class ExternalDependencyInspection
                     continue;
                 }
                 if ($ownership['result'] === null) {
-                    $mode = $requireResolvable ? 'resolvable' : 'psr';
                     $dependencies['lookups'][$mode][$id] = true;
-                    if ($requireResolvable && $this->delegators->dependsOn($id)) {
-                        $dependencies['delegators'][] = $id;
-                    }
                 }
             }
-            // A later callback can make a skipped alias externally eligible.
+            foreach ($targets as $key => [$id, $requireResolvable]) {
+                if (!isset($reads[$key]) || !$this->mayInspect($id)) {
+                    continue;
+                }
+                $mode = $requireResolvable ? 'resolvable' : 'psr';
+                $takeover = isset($dependencies['lookups'][$mode][$id]);
+                $changed = $this->delegators->ownerChanged($id, $requireResolvable, $owners[$key] ?? null);
+                // A provider can supply a value used in its own or an earlier
+                // provider's decision. Only the published registry can settle it.
+                $active = isset($activeReads[$mode][$id]);
+                if (($active || $changed !== null || $this->lookupProbes->hasOwnerReads($id, $requireResolvable))
+                    && $this->mayChangeRead($container, $id, $reads[$key], $active)
+                ) {
+                    $dependencies['recheck'][$mode][$id] = true;
+                    if ($active) {
+                        // Neither a provisional claim nor a miss settles a live get().
+                        unset($dependencies['lookups'][$mode][$id]);
+                        $dependencies['pending'][$key] = [$id, $requireResolvable, $owners[$key] ?? null];
+                    }
+                } elseif ($takeover || $changed === true) {
+                    $dependencies['lookups'][$mode][$id] = true;
+                    $dependencies['delegators'][$id] = $id;
+                }
+                if ($this->currentRegistry()?->contains($container) === true) {
+                    return self::NONE_AFFECTED;
+                }
+            }
+            // Either phase can add dependencies or invalidate evidence from an earlier check.
+            // A suspended registration can also overlap a new read in another execution.
+            $activeReads = $this->lookupProbes->pendingRetrievalDependencies($currentReads, $this);
+            $nextTargets = $this->targets($activeReads);
+            // Only reopen a skipped alias if a selection or pending read still needs it.
             $retryProtected = false;
-            foreach ($pending + $protectedCandidates as $id) {
-                if ($this->mayInspect($id)) {
+            foreach ($pending + $protectedCandidates as $key => $id) {
+                if (isset($nextTargets[$key]) && $this->mayInspect($id)) {
                     $retryProtected = true;
                     break;
                 }
             }
-            // Either phase can add dependencies or invalidate evidence from an earlier check.
             $registryRevision = $this->currentRegistry()->revision ?? 0;
             $membershipRevision = $this->lookupProbes->membershipRevision;
         } while ($retryProtected
             || $revision !== $registryRevision
             || $ownershipRevision !== $this->ownershipRevision
             || array_any(
-                $this->targets($activeReads),
+                $nextTargets,
                 fn(array $_, string $key): bool => !isset($inspected[$key])
+                    || isset($inactiveCandidates[$key])
                     || ($membershipEvidence[$key] ?? $membershipRevision) < $membershipRevision
                     || !$this->lookupProbes->readsStillCurrent($reads[$key] ?? ExternalLookupProbes::EMPTY_READS),
             ));
@@ -196,7 +248,62 @@ final class ExternalDependencyInspection
         foreach ($dependencies['lookups'] as $mode => $ids) {
             $dependencies['lookups'][$mode] = array_filter($ids, static fn(int|string $id): bool => $mayInspect((string) $id), ARRAY_FILTER_USE_KEY);
         }
+        // A newly registered provider can decline a cached dependency based
+        // on a local binding. A later set() must still revisit that decision.
+        foreach ($nextTargets as $key => [$id, $requireResolvable]) {
+            if (isset($reads[$key]) && $reads[$key] !== ExternalLookupProbes::EMPTY_READS
+                && $this->delegators->dependsOn($id, $requireResolvable) && $this->mayInspect($id)
+            ) {
+                $this->lookupProbes->rememberOwnerReads($id, $requireResolvable, $reads[$key]);
+            }
+        }
         return $dependencies;
+    }
+
+    /** @param LookupReads $reads */
+    private function mayChangeRead(ContainerInterface $candidate, string $dependency, array $reads, bool $active): bool
+    {
+        foreach ($reads as $mode => $byKind) {
+            foreach ($byKind['value'] + $byKind['availability'] as $key => $_) {
+                $id = (string) $key;
+                if ($id === $dependency || !$this->mayInspect($id)) {
+                    continue;
+                }
+                // A live get() only inspects the IDs it consumed. Do not extend
+                // its registration checklist with reads made by has() itself.
+                if ($active) {
+                    return true;
+                }
+                // Other chains are inspected independently. Their local results
+                // can change even when the candidate does not own the result ID.
+                if ($this->delegators->hasPipeline($id) || $this->delegators->dependsOn($id)) {
+                    return true;
+                }
+                $requireResolvable = $mode === 'resolvable';
+                $probes = [];
+                $earlier = $this->inspectExisting($this->currentRegistry(), $id, $this->mayInspect(...), $requireResolvable, false, $probes);
+                if ($earlier['result'] !== null || !$this->mayInspect($id)) {
+                    continue;
+                }
+                // A miss can itself depend on another ID the candidate will
+                // publish. Confirm against the complete registry without
+                // recursively expanding a potentially cyclic read graph.
+                $answer = $this->lookupProbes->observeLookup(
+                    fn(): bool => $this->lookupProbes->inspect($candidate, $id, $requireResolvable),
+                );
+                if ($answer['result'] || $answer['registryRevision'] !== null) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** @param LookupIds $currentReads */
+    private function needsInspection(string $id, bool $requireResolvable, array $currentReads): bool
+    {
+        return $this->delegators->dependsOn($id, $requireResolvable)
+            || $this->lookupProbes->hasPendingRetrievalDependency($id, $requireResolvable, $currentReads, $this);
     }
 
     /**
@@ -207,7 +314,12 @@ final class ExternalDependencyInspection
     {
         $targets = [];
         foreach ($this->delegators->deferredDependencies() as $id) {
-            $targets['r:' . $id] = [$id, true];
+            if ($this->delegators->dependsOn($id, true)) {
+                $targets['r:' . $id] = [$id, true];
+            }
+            if ($this->delegators->dependsOn($id, false)) {
+                $targets['p:' . $id] = [$id, false];
+            }
         }
         foreach ($activeReads['resolvable'] as $id => $_) {
             $targets['r:' . $id] = [(string) $id, true];

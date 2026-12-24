@@ -23,7 +23,6 @@ final class ProxyCompositionValue
 
 final class ProxyCompositionSuffixCaster implements CasterInterface
 {
-    public string $name { get => 'suffix-object'; }
     public ?bool $receivedDeferred = null;
 
     public function cast(mixed $value): mixed

@@ -4,14 +4,44 @@ declare(strict_types=1);
 
 namespace Componenta\DI\Internal;
 
+use Componenta\DI\Exception\ExceptionInterface;
 use Componenta\DI\Exception\ParameterDiagnostic;
 use Componenta\DI\Exception\ResolutionException;
+use Psr\Container\NotFoundExceptionInterface;
 use ReflectionParameter;
 use Throwable;
 
 /** Builds detached diagnostic records for resolution failures. @internal */
 final class ResolutionDiagnostics
 {
+    public static function rejectProxyResult(string $id, mixed &$result, ResolutionException $reason): never
+    {
+        try {
+            try {
+                throw $reason;
+            } finally {
+                // Release while the original failure is active so PHP chains it
+                // to any exception thrown by the backing object's destructor.
+                $result = null;
+            }
+        } catch (Throwable $failure) {
+            throw self::serviceFailure($id, $failure, null);
+        }
+    }
+
+    public static function serviceFailure(string $id, Throwable $cause, ?string $requestedId): ExceptionInterface
+    {
+        if ($cause instanceof ExceptionInterface) {
+            return $cause;
+        }
+        // Attribute a missing dependency at the point that caught it. A later
+        // lookup can receive the same exception object from application code.
+        if ($cause instanceof NotFoundExceptionInterface && $requestedId !== null) {
+            $id = $requestedId;
+        }
+        return ResolutionException::forService($id, $cause);
+    }
+
     /**
      * @template TKey of array-key
      * @param array<TKey,mixed> $arguments

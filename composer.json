@@ -26,24 +26,25 @@
     },
     "require": {
         "php": "^8.5.13",
-        "componenta/caster": "^1.0",
+        "componenta/caster": "^2.0",
         "componenta/config": "^4.1",
-        "componenta/default-value": "^1.0",
-        "componenta/reflection": "^3.1",
-        "componenta/validation": "^3.1 || ^4.0",
+        "componenta/default-value": "^1.0.1",
+        "componenta/reflection": "^3.1.2",
+        "componenta/validation": "^4.1",
         "psr/container": "^2.0",
         "psr/http-message": "^2.0"
     },
     "require-dev": {
         "friendsofphp/php-cs-fixer": "^3.0",
         "nyholm/psr7": "^1.8",
-        "pestphp/pest": "^4.0",
+        "pestphp/pest": "^5.5",
         "phpbench/phpbench": "^1.7",
         "phpstan/phpstan": "^2.0",
-        "phpunit/phpunit": "^12.0"
+        "phpunit/php-code-coverage": "^14.7",
+        "phpunit/phpunit": "^13.4.7"
     },
     "conflict": {
-        "componenta/clock": "<1.2.0",
+        "componenta/clock": "<2.1",
         "symfony/polyfill-php83": "<1.30.0"
     },
     "autoload": {
@@ -79,6 +80,11 @@
     },
     "scripts": {
         "test": "pest",
+        "test-release": "@php vendor/bin/pest --configuration=.github/phpunit.xml --test-directory=.github/tests --no-coverage",
+        "check-release": [
+            "phpstan analyse .github/tests --level=max",
+            "@test-release"
+        ],
         "test-order": [
             "@php vendor/bin/pest --order-by=random --random-order-seed=17",
             "@php vendor/bin/pest --order-by=random --random-order-seed=101",
@@ -114,7 +120,8 @@
     },
     "extra": {
         "branch-alias": {
-            "dev-main": "6.1.x-dev"
+            "dev-main": "6.1.x-dev",
+            "dev-dev": "6.1.x-dev"
         }
     }
 }

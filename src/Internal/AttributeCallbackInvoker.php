@@ -36,6 +36,7 @@ final readonly class AttributeCallbackInvoker
      * @param array<string|int,mixed> $providedParameters
      * @param class-string|null $diagnosticOwner
      * @param (Closure():void)|null $beforeInvocation
+     * @param (Closure():void)|null $sourceCheck
      */
     public function invoke(
         Closure $callback,
@@ -44,11 +45,14 @@ final readonly class AttributeCallbackInvoker
         ?string $diagnosticOwner = null,
         ?Closure $beforeInvocation = null,
         ?MappedRequestContext $provenance = null,
+        ?Closure &$sourceCheck = null,
     ): mixed {
+        // Loading the adapter can reveal a pending source on the mapped value.
+        $prepared = new PreparedCallable($callback);
         $declarations = new ReflectionFunction($callback)->getParameters();
         if ($declarations === []) {
             $beforeInvocation?->__invoke();
-            return $this->invoker->call(new PreparedCallable($callback));
+            return $this->invoker->call($prepared);
         }
 
         $first = $this->parameters->target($declarations[0]);
@@ -74,21 +78,30 @@ final readonly class AttributeCallbackInvoker
             $diagnosticOwner,
             $beforeInvocation,
             $provenance,
+            $sourceCheck,
         );
 
         $beforeInvocation?->__invoke();
-        return $this->invoker->call(new PreparedCallable($callback), $arguments);
+        return $this->invoker->call($prepared, $arguments);
     }
 
-    /** @param array<string|int,mixed> $providedParameters */
+    /**
+     * @param array<string|int,mixed> $providedParameters
+     * @param (Closure():void)|null $sourceCheck
+     * @param (Closure():void)|null $beforeInvocation
+     */
     public function invokeMappedMethod(
         object $entry,
         ReflectionMethod $method,
         array $providedParameters,
-        MappedRequestContext $provenance,
+        ?MappedRequestContext $provenance,
+        ?Closure &$sourceCheck,
+        ?Closure $beforeInvocation,
     ): void {
+        $prepared = new PreparedCallable($method->getClosure($entry));
         $plan = $this->parameters->prepare($method->getParameters());
-        $arguments = $this->parameters->resolvePrepared($plan, $providedParameters, $provenance);
-        $this->invoker->call(new PreparedCallable($method->getClosure($entry)), $arguments);
+        $arguments = $this->parameters->resolvePrepared($plan, $providedParameters, $provenance, $sourceCheck, $beforeInvocation);
+        $beforeInvocation?->__invoke();
+        $this->invoker->call($prepared, $arguments);
     }
 }

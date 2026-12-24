@@ -37,6 +37,7 @@ use stdClass;
 use WeakReference;
 
 use function Componenta\DI\Tests\Support\fixtureInstance;
+use function Componenta\DI\Tests\Support\runContainerFixture;
 
 #[Attribute(Attribute::TARGET_CLASS)]
 final class ObserveArguments {}
@@ -129,11 +130,9 @@ final class ProductWithCastProperty
 
 final class LabelCaster implements CasterInterface, CasterProviderInterface
 {
-    public string $name { get => 'format-label'; }
-
     public function provide(string $name): ?CasterInterface
     {
-        return $name === $this->name ? $this : null;
+        return $name === 'format-label' ? $this : null;
     }
 
     /** @return array<array-key,mixed> */
@@ -249,6 +248,13 @@ test('a callable receives literal nested references after argument selection', f
     expect($actual)->toBe('set by callable')
         ->and($label)->toBe('set by callable');
 });
+
+test('the first argument resolution captures supplied values before metadata discovery can rebind them', function (string $operation): void {
+    $returnsList = in_array($operation, ['resolve', 'resolveTargets'], true);
+    expect(runContainerFixture('ArgumentSelectionCold.php', $operation))->toBe(
+        $returnsList ? [['selected'], 'rebound', ['next']] : ['selected', 'rebound', 'next'],
+    );
+})->with(['make', 'call', 'closure', 'resolve', 'resolveTargets', 'executor', 'create', 'reflection', 'instance', 'initialize']);
 
 test('a cold metadata lookup preserves the initial values of supplied argument slots', function (bool $constructor): void {
     $container = (new ContainerBuilder())->build();
@@ -476,6 +482,29 @@ test('callable selection can replace a referenced argument before invocation', f
         ->and($releasedWhileSelecting)->toBeTrue()
         ->and($slot)->toBe($route === 'magic' ? $magic : $replacement);
 })->with(['ordinary', 'prepared', 'magic']);
+
+test('a class definition published during fallback discovery keeps the selected constructor inputs', function (): void {
+    $container = (new ContainerBuilder())->build();
+    $id = __NAMESPACE__ . '\\LateProduct_' . bin2hex(random_bytes(5));
+    $label = 'selected';
+    $load = static function (string $name) use ($container, $id, &$label): void {
+        if ($name === $id) {
+            $container->set($id, ClassDefinition::create(DeferredInputProduct::class));
+            $label = 'rebound';
+        }
+    };
+    $arguments = ['label' => &$label];
+    spl_autoload_register($load);
+    try {
+        $product = fixtureInstance($container->make($id, $arguments), DeferredInputProduct::class);
+    } finally {
+        spl_autoload_unregister($load);
+    }
+
+    expect($product->label)->toBe('selected')
+        ->and($label)->toBe('rebound')
+        ->and(fixtureInstance($container->make($id, $arguments), DeferredInputProduct::class)->label)->toBe('rebound');
+});
 
 test('a factory published while selecting the fallback receives the original reference-bearing array', function (): void {
     $container = (new ContainerBuilder())->build();

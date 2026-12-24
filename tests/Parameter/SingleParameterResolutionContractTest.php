@@ -44,11 +44,9 @@ test('single native parameter resolution reports unavailable defaults and accept
 final class ObservingCaster implements CasterInterface, CasterProviderInterface
 {
     public int $calls = 0;
-    public string $name { get => 'observe'; }
-
     public function provide(string $name): ?CasterInterface
     {
-        return $name === $this->name ? $this : null;
+        return $name === 'observe' ? $this : null;
     }
 
     public function cast(mixed $value): mixed

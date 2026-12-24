@@ -399,8 +399,6 @@ final class ExternalProvider implements ContainerInterface
 
 final class TrimCaster implements CasterInterface, CasterProviderInterface
 {
-    public string $name { get => 'trim'; }
-
     public function provide(string $name): ?CasterInterface
     {
         return $name === 'trim' ? $this : null;

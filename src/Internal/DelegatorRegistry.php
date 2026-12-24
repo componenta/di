@@ -10,12 +10,14 @@ use Componenta\DI\CallableResolverInterface;
 use Componenta\DI\Exception\DelegatorException;
 use Componenta\DI\Exception\ExceptionInterface;
 use Psr\Container\ContainerInterface;
+use Psr\Container\NotFoundExceptionInterface;
 use Throwable;
 
 /**
  * Keeps track of delegator callables attached to container entries and applies
  * them in registration order.
  *
+ * @phpstan-import-type LookupIds from ExternalLookupProbes
  * @phpstan-type PreparedDelegator array{
  *     delegator: callable|string|array{object|string,string},
  *     dependencies: list<string>
@@ -25,13 +27,18 @@ use Throwable;
  */
 final class DelegatorRegistry
 {
+    private const int RESOLVABLE = 1;
+    private const int PSR = 2;
+
     /** @var array<string, list<PreparedDelegator>> */
     private array $raw = [];
     /** @var array<string, list<callable>> */
     private array $callables = [];
+    /** @var array<string,array<int,array<string,int>>> External provider IDs by selected chain, mode and dependency. */
+    private array $owners = [];
     /** @var array<string, int> */
     private array $revisions = [];
-    /** @var array<array-key, array<string, true>> */
+    /** @var array<array-key, array<string, int>> Lookup modes by dependency and delegated entry. */
     private array $dependents = [];
     /** @var array<array-key, int> */
     private array $dependencyOrders = [];
@@ -105,7 +112,7 @@ final class DelegatorRegistry
                 $this->indexDependencies($id, $this->registeredDependencies[$id] ?? []);
             }
         }
-        unset($this->callables[$id]);
+        unset($this->callables[$id], $this->owners[$id]);
         $this->revisions[$id] = ($this->revisions[$id] ?? 0) + 1;
     }
 
@@ -129,9 +136,30 @@ final class DelegatorRegistry
         return array_map('strval', array_keys($this->dependents));
     }
 
-    public function dependsOn(string $id): bool
+    public function dependsOn(string $id, ?bool $requireResolvable = null): bool
     {
-        return isset($this->dependents[$id]);
+        if ($requireResolvable === null || !isset($this->dependents[$id])) {
+            return isset($this->dependents[$id]);
+        }
+        $mode = $requireResolvable ? self::RESOLVABLE : self::PSR;
+        return array_any($this->dependents[$id], static fn(int $modes): bool => ($modes & $mode) !== 0);
+    }
+
+    /** Null means there is no cached selection for this lookup. */
+    public function ownerChanged(string $id, bool $requireResolvable, ?ContainerInterface $provider): ?bool
+    {
+        $mode = $requireResolvable ? self::RESOLVABLE : self::PSR;
+        $owner = $provider === null ? 0 : spl_object_id($provider);
+        $changed = null;
+        foreach ($this->dependents[$id] ?? [] as $entry => $modes) {
+            if (($modes & $mode) !== 0 && isset($this->callables[$entry])) {
+                if (($this->owners[$entry][$mode][$id] ?? 0) !== $owner) {
+                    return true;
+                }
+                $changed = false;
+            }
+        }
+        return $changed;
     }
 
     /** @var non-negative-int */
@@ -163,44 +191,55 @@ final class DelegatorRegistry
      * used as a deferred callable dependency by another entry (or by a cycle).
      *
      * @param iterable<string> $dependencyIds
+     * @param LookupIds|null $ownerChanges
      * @return list<string>
      */
-    public function invalidateDependencies(iterable $dependencyIds, MutationRetirement $retirement, ?object $authority = null): array
-    {
+    public function invalidateDependencies(
+        iterable $dependencyIds,
+        MutationRetirement $retirement,
+        ?object $authority = null,
+        ?array $ownerChanges = null,
+    ): array {
         RuntimeCollaboratorOwnership::assertWritable($this, $authority);
-        /** @var list<string> $queue */
-        $queue = [];
-        /** @var array<string, true> $queued */
-        $queued = [];
-        /** @var array<string, true> $entries */
-        $entries = [];
+        $entries = $this->dependentEntries($dependencyIds, $ownerChanges);
+        foreach ($entries as $entry) {
+            $this->invalidateChain($entry, $retirement);
+        }
+        return $entries;
+    }
 
+    /**
+     * @param iterable<string> $dependencyIds
+     * @param LookupIds|null $ownerChanges
+     * @return list<string>
+     */
+    public function dependentEntries(iterable $dependencyIds, ?array $ownerChanges): array
+    {
+        $entries = [];
         foreach ($dependencyIds as $dependencyId) {
-            if (isset($queued[$dependencyId])) {
-                continue;
+            $changed = $ownerChanges === null ? self::RESOLVABLE | self::PSR
+                : (isset($ownerChanges['resolvable'][$dependencyId]) ? self::RESOLVABLE : 0)
+                    | (isset($ownerChanges['psr'][$dependencyId]) ? self::PSR : 0);
+            foreach ($this->dependents[$dependencyId] ?? [] as $entry => $modes) {
+                if (($modes & $changed) !== 0) {
+                    $entries[$entry] = true;
+                }
             }
-            $queued[$dependencyId] = true;
-            $queue[] = $dependencyId;
         }
 
+        // Once a local result changes, every selection using it can be affected.
+        $queue = array_map('strval', array_keys($entries));
         for ($offset = 0; isset($queue[$offset]); ++$offset) {
             $dependencyId = $queue[$offset];
-
             foreach ($this->dependents[$dependencyId] ?? [] as $entry => $_) {
-                $entry = (string) $entry;
                 if (!isset($entries[$entry])) {
                     $entries[$entry] = true;
-                    $this->invalidateChain($entry, $retirement);
-                }
-
-                if (!isset($queued[$entry])) {
-                    $queued[$entry] = true;
-                    $queue[] = $entry;
+                    $queue[] = (string) $entry;
                 }
             }
         }
 
-        return array_map('strval', array_keys($entries));
+        return $queue;
     }
 
     /** @throws DelegatorException */
@@ -209,6 +248,8 @@ final class DelegatorRegistry
         mixed $entry,
         ContainerInterface $container,
         ?object $authority = null,
+        ?CycleGuard $guard = null,
+        ?DelegatorLookupScope $externalLookups = null,
     ): mixed {
         if (!isset($this->raw[$id])) {
             return $entry;
@@ -225,14 +266,23 @@ final class DelegatorRegistry
                 : null;
             $standaloneDependencies = $this->lookup === null && $refine ? [] : null;
             $resolver = $lookup === null ? $this->callableResolver : new CallableResolver($lookup);
-            $selection = ($this->selectionLookups)?->__invoke();
+            $selection = $externalLookups ?? ($this->selectionLookups)?->__invoke();
+            $owners = [];
             $observed = [];
-            $previous = $selection?->replace(function (string $dependency) use ($id, &$observed): void {
-                $observed[$dependency] = true;
+            $previous = $selection?->replace(function (string $dependency, bool $requireResolvable, int $owner = 0) use ($id, &$observed, &$owners): void {
+                $mode = $requireResolvable ? self::RESOLVABLE : self::PSR;
+                if ($owner !== 0) {
+                    $owners[$mode][$dependency] = $owner;
+                    return;
+                }
+                if ($this->lookup !== null) {
+                    return;
+                }
+                $observed[$dependency] = ($observed[$dependency] ?? 0) | $mode;
                 // Publish the edge before the read. Mutations during selection
                 // must invalidate both the callable and its pending result.
                 $this->indexedDependencies[$id][$dependency] = true;
-                $this->linkDependency($dependency, $id);
+                $this->linkDependency($dependency, $id, $observed[$dependency]);
             });
             $publish = false;
             try {
@@ -262,7 +312,10 @@ final class DelegatorRegistry
                     }
                 } elseif ($standaloneDependencies !== null || $observed !== []) {
                     $dependencies = $standaloneDependencies ?? $this->registeredDependencies[$id] ?? [];
-                    $this->indexDependencies($id, $dependencies + $observed);
+                    $this->indexDependencies($id, $dependencies + array_fill_keys(array_keys($observed), true), $observed);
+                }
+                if ($owners !== []) {
+                    $this->owners[$id] = $owners;
                 }
                 $this->callables[$id] = $callables;
             }
@@ -275,18 +328,29 @@ final class DelegatorRegistry
                 $invoke = is_array($callable) && str_contains($callable[1], '::')
                     ? Closure::fromCallable($callable)
                     : $callable;
+                // Selection or callable capture may have started an initializer.
+                $guard?->assertNotInitializing($entry, $id);
                 $entry = $invoke($entry, $container);
-            } catch (ExceptionInterface $e) {
-                throw $e;
             } catch (Throwable $e) {
-                throw DelegatorException::forEntry($id, $e);
+                throw self::delegationFailure($id, $e);
             }
         }
         return $entry;
     }
 
-    /** @param array<string, true> $dependencies */
-    private function indexDependencies(string $id, array $dependencies): void
+    private static function delegationFailure(string $id, Throwable $error): Throwable
+    {
+        // The enclosing lookup owns missing-dependency diagnostics.
+        return $error instanceof ExceptionInterface || $error instanceof NotFoundExceptionInterface
+            ? $error
+            : DelegatorException::forEntry($id, $error);
+    }
+
+    /**
+     * @param array<string, true> $dependencies
+     * @param array<string, int> $observed
+     */
+    private function indexDependencies(string $id, array $dependencies, array $observed = []): void
     {
         foreach (array_diff_key($this->indexedDependencies[$id] ?? [], $dependencies) as $dependency => $_) {
             unset($this->dependents[$dependency][$id]);
@@ -295,15 +359,15 @@ final class DelegatorRegistry
             }
         }
         foreach ($dependencies as $dependency => $_) {
-            $this->linkDependency($dependency, $id);
+            $this->linkDependency($dependency, $id, $observed[$dependency] ?? self::RESOLVABLE);
         }
         $this->indexedDependencies[$id] = $dependencies;
     }
 
-    private function linkDependency(string|int $dependency, string $entry): void
+    private function linkDependency(string|int $dependency, string $entry, int $modes = self::RESOLVABLE): void
     {
         $this->dependencyOrders[$dependency] ??= $this->dependencyOrder++;
-        $this->dependents[$dependency][$entry] = true;
+        $this->dependents[$dependency][$entry] = $modes;
     }
 
     /**
@@ -330,10 +394,8 @@ final class DelegatorRegistry
                         $standaloneDependencies[$dependencyId] = true;
                     }
                 }
-            } catch (ExceptionInterface $e) {
-                throw $e;
             } catch (Throwable $e) {
-                throw DelegatorException::forEntry($id, $e);
+                throw self::delegationFailure($id, $e);
             }
         }
         return $callables;
@@ -373,12 +435,7 @@ final class DelegatorRegistry
             return array_map('strval', array_keys($ids));
         }
 
-        if (is_array($delegator)
-            && !self::isNativeCallable($delegator)
-            && array_keys($delegator) === [0, 1]
-            && is_string($delegator[0])
-            && $delegator[0] !== ''
-        ) {
+        if (is_service_method_pair($delegator) && !self::isNativeCallable($delegator)) {
             return [$delegator[0]];
         }
 

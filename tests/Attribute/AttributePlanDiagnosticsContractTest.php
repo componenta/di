@@ -229,3 +229,40 @@ test('native attribute flags preserve load failures and can be prepared after th
         PlanFlagsRuntimeState::$attributes = PlanFlagsRuntimeState::$targets = 0;
     }
 })->with(['foreign loader failure' => false, 'composition loader failure' => true]);
+
+test('a late attribute with malformed flags invalidates a prepared plan and preserves the native error', function (bool $targeted): void {
+    $suffix = bin2hex(random_bytes(6));
+    $marker = 'MalformedMarker_' . $suffix;
+    $alias = 'PendingMarker_' . $suffix;
+    $target = 'PendingTarget_' . $suffix;
+    eval(sprintf(
+        'declare(strict_types=1); namespace %s; #[\Attribute(flags: "invalid")] final class %s {} #[%s] final class %s {}',
+        __NAMESPACE__,
+        $marker,
+        $alias,
+        $target,
+    ));
+    $marker = __NAMESPACE__ . '\\' . $marker;
+    $alias = __NAMESPACE__ . '\\' . $alias;
+    $target = __NAMESPACE__ . '\\' . $target;
+    if (!class_exists($marker, false) || !class_exists($target, false)) {
+        throw new LogicException('Expected the invalid metadata fixture.');
+    }
+
+    $registry = new AttributeDefinitionRegistry(targetedDiscovery: $targeted);
+    $registry->register(new AttributeDefinition($marker));
+    $plans = new AttributePlanBuilder($registry);
+    $reflection = new ReflectionClass($target);
+    expect($plans->build($reflection)->usages)->toBe([]);
+    class_alias($marker, $alias);
+
+    foreach ([1, 2] as $_attempt) {
+        try {
+            $plans->build($reflection);
+            Assert::fail('The late declaration must invalidate the empty plan.');
+        } catch (AttributeCompositionException $error) {
+            expect($error->getMessage())->toContain('#[Attribute] metadata', $alias)
+                ->and($error->getPrevious())->toBeInstanceOf(\TypeError::class);
+        }
+    }
+})->with(['default discovery' => false, 'targeted discovery' => true]);

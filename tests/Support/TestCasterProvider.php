@@ -21,8 +21,6 @@ final readonly class TestCasterProvider implements CasterProviderInterface
 
 final class TrimCaster implements CasterInterface
 {
-    public string $name { get => 'trim'; }
-
     public function cast(mixed $value): mixed
     {
         if (!is_scalar($value) && !$value instanceof \Stringable) {
@@ -35,8 +33,6 @@ final class TrimCaster implements CasterInterface
 
 final class IntCaster implements CasterInterface
 {
-    public string $name { get => 'int'; }
-
     public function cast(mixed $value): mixed
     {
         if (!is_scalar($value)) {

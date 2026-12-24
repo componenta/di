@@ -11,6 +11,9 @@ use Componenta\DI\Attribute\NoConstructor;
 use Componenta\DI\Attribute\Proxy;
 use Componenta\DI\Attribute\SetUp;
 use Componenta\DI\Definition\ClassDefinition;
+use Componenta\DI\Definition\Definition;
+use Componenta\DI\Exception\NotFoundException;
+use Componenta\DI\Exception\ResolutionException;
 use Componenta\DI\Tests\Support\ContainerBuilder;
 use PHPUnit\Framework\Assert;
 
@@ -140,6 +143,68 @@ it('preserves explicitly supplied variadic arguments and omitted native defaults
 
     expect($entry->values)->toBe([$override ? 'runtime' : 'default', 'first', 'second', 'third', 'fourth']);
 })->with(['native default' => false, 'runtime override' => true]);
+
+it('resolves variadic references in positional then named argument order', function (): void {
+    $di = (new ContainerBuilder())->build();
+    $sequence = 0;
+    $next = Definition::factory(static function () use (&$sequence): string {
+        return 'item ' . ++$sequence;
+    });
+    $di->set('first', $next);
+    $di->set('last', $next);
+    $di->set('named', $next);
+    $di->set(VariadicProduct::class, ClassDefinition::create(VariadicProduct::class)->constructor([
+        'label' => Definition::reference('named'),
+        9 => Definition::reference('last'),
+        4 => Definition::reference('missing'),
+        1 => Definition::reference('first'),
+    ]));
+
+    $entry = $di->make(VariadicProduct::class, [4 => 'runtime']);
+    Assert::assertInstanceOf(VariadicProduct::class, $entry);
+    expect($entry->values)->toBe(['default', 'item 1', 'runtime', 'item 2', 'label' => 'item 3']);
+});
+
+it('orders variadic method arguments across the full integer key range', function (): void {
+    $di = (new ContainerBuilder())->build();
+    $di->set(VariadicProduct::class, ClassDefinition::create(VariadicProduct::class)
+        ->call('append', [
+            'label' => 'named',
+            PHP_INT_MAX => 'last',
+            PHP_INT_MIN => 'first',
+            0 => 'middle',
+        ]));
+
+    $entry = $di->make(VariadicProduct::class);
+    Assert::assertInstanceOf(VariadicProduct::class, $entry);
+    expect($entry->values)->toBe(['default', 'first', 'middle', 'last', 'label' => 'named']);
+});
+
+it('leaves later variadic services unresolved when a method dependency is missing', function (): void {
+    $di = (new ContainerBuilder())->build();
+    $label = 'before recovery';
+    $di->set('label', Definition::factory(static function () use (&$label): string {
+        return $label;
+    }));
+    $di->set(VariadicProduct::class, ClassDefinition::create(VariadicProduct::class)
+        ->call('append', ['label' => Definition::reference('label'), 0 => Definition::reference('part')]));
+
+    try {
+        $di->get(VariadicProduct::class);
+        Assert::fail('Expected the missing positional service to stop creation.');
+    } catch (ResolutionException $error) {
+        $cause = $error->getPrevious();
+        Assert::assertInstanceOf(NotFoundException::class, $cause);
+        expect($cause->id)->toBe('part');
+    }
+
+    $label = 'after recovery';
+    $di->set('part', 'available');
+    $entry = $di->get(VariadicProduct::class);
+    Assert::assertInstanceOf(VariadicProduct::class, $entry);
+    expect($entry->values)->toBe(['default', 'available', 'label' => 'after recovery'])
+        ->and($di->get(VariadicProduct::class))->toBe($entry);
+});
 
 it('keeps factory and invokable results outside the attribute lifecycle', function (string $kind): void {
     $factory = static fn(): ExplicitProduct => new ExplicitProduct();

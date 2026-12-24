@@ -35,6 +35,24 @@ $catalog->count(); // Reading $items triggers initialization.
 
 Calling a method does not, by itself, initialize a lazy object. PHP triggers initialization when the object's state is observed or changed, for example when reading a property. For reflection-created services, the container then runs constructor injection, property injection and `#[SetUp]`. The attribute `#[NoConstructor]` suppresses only the constructor.
 
+## Replacing dependencies before first access
+
+For class-level `#[Lazy]` and `#[Proxy]`, the container looks up injected dependencies when it initializes the object. If a dependency is replaced after `get()` returns but before the first property read, the constructor receives the replacement. The current alias target and external provider take precedence according to the [usual lookup rules](container.md). A later replacement leaves an already injected value in place.
+
+An explicit argument supplied to `make()` stays available under its original name for the constructor and a matching `#[SetUp]` parameter. A property with `#[EntryId]` and a separately autowired setup parameter still use their current bindings.
+
+If a deferred constructor throws a foreign exception, the resulting `ResolutionException` identifies the concrete class being initialized, including when a parent declared the constructor. An alias used to obtain this object may already refer to a different service. The original cause is available through `getPrevious()`. DI exceptions already raised by dependencies keep their own diagnostics.
+
+## Re-entry and retry
+
+While a ghost or proxy created through the container is initializing, the same container rejects a lookup that would return that instance. This includes aliases and objects returned by factories, external providers and delegators. A lookup from the initializer's own execution raises `CircularDependencyException`. A lookup from another execution while the initializer is suspended raises `ConcurrentResolutionException`. The deferred step in a cycle uses the object's class name.
+
+`has()` can still report the entry as available. An independent instance of the same class may initialize normally. After a failed native initialization, fix the dependency and access the same object again to retry. References already held by application code bypass container lookups.
+
+If property injection or a `#[SetUp]` method fails after construction, the next access starts initialization from the beginning. The constructor runs again with the current bindings, then property injection and setup run in order. Setup methods following the failure do not run on that attempt. Earlier writes to external services survive, so make those operations safe to repeat.
+
+For `#[Proxy]`, the container discards the failed backing instance. If its destructor throws a foreign exception during this cleanup, a `ResolutionException` identifies the concrete class. Follow `getPrevious()` to the destructor failure and the original initialization error chained by PHP. Other references, including exception trace arguments, can postpone destruction until after the initializer returns.
+
 ## Why a stored instance property is required
 
 The default `ProxyFactory` requires at least one declared non-static property with storage, including inherited private properties. PHP's lazy-object mechanism tracks deferred initialization through instance properties. If a class has no such properties (including classes with only static or virtual properties), `ReflectionClass::newLazyGhost()` and `newLazyProxy()` return a non-lazy instance. This does **not** mean that the constructor, initializer or real-instance factory has run.

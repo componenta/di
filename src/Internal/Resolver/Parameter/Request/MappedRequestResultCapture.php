@@ -6,12 +6,42 @@ namespace Componenta\DI\Internal\Resolver\Parameter\Request;
 
 use Closure;
 use Fiber;
+use WeakReference;
 
 /** Collects result checks while a parameter attribute handler executes. @internal */
 final class MappedRequestResultCapture
 {
     /** @var array<int,list<MappedRequestPublication|null>> */
     private static array $scopes = [];
+    /** @var array<int,WeakReference<MappedRequestContext>> */
+    private static array $mappings = [];
+
+    /** @param Closure():object $make */
+    public static function map(MappedRequestContext $context, Closure $make): object
+    {
+        $execution = self::executionId();
+        $previous = self::$mappings[$execution] ?? null;
+        // A supplier may run before the factory returns. Only the chosen object
+        // can keep the forwarded fields beyond this frame.
+        $fields = $context->forDeferredArguments();
+        self::$mappings[$execution] = WeakReference::create($fields);
+        try {
+            return $make();
+        } finally {
+            if ($previous === null) {
+                unset(self::$mappings[$execution]);
+            } else {
+                self::$mappings[$execution] = $previous;
+            }
+        }
+    }
+
+    /** @param class-string $class */
+    public static function currentMapping(string $class): ?MappedRequestContext
+    {
+        $fields = (self::$mappings[self::executionId()] ?? null)?->get();
+        return $fields?->accepts($class) === true ? $fields : null;
+    }
 
     public static function begin(): int
     {

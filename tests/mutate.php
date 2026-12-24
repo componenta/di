@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Componenta\DI\Tests\Support\MutationRuntime;
 use Componenta\DI\Tests\Support\MutationWorkerCheck;
 use Pest\Contracts\Plugins\HandlesArguments;
 use Pest\Kernel;
@@ -89,12 +90,18 @@ if (getenv('PEST_MUTATION_TESTING') !== false) {
     }
     $_SERVER['argv'] = $arguments;
 
-    // Pest's cache plugin appends --cache-result. Override it at that point
-    // so mutation workers do not persist results to the same PHPUnit cache.
+    // Keep Pest's cache directory, but never let a worker update the coordinator's history.
+    require_once __DIR__ . '/Support/MutationRuntime.php';
     Container::getInstance()->add(Cache::class, new class () implements HandlesArguments {
         public function handleArguments(array $arguments): array
         {
-            return [...new Cache()->handleArguments($arguments), '--do-not-cache-result'];
+            $arguments = array_diff(new Cache()->handleArguments($arguments), [
+                '--cache-result', '--do-not-cache-result',
+                '--record-test-run-history', '--do-not-record-test-run-history',
+            ]);
+            $arguments[] = MutationRuntime::historyOption(false);
+
+            return array_values($arguments);
         }
     });
 

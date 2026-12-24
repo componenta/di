@@ -13,7 +13,6 @@ use Componenta\DI\Internal\AttributeExecutionOrder;
 use Componenta\DI\Internal\AttributePlans;
 use Componenta\DI\Internal\MakeHandlerAccess;
 use Componenta\DI\Internal\Resolver\Parameter\Request\MappedRequestResultCapture;
-use Componenta\DI\Internal\Resolver\Parameter\Request\RequestParameter;
 use Componenta\DI\Internal\TransformHandler;
 use Componenta\DI\Resolver\Attribute\Handler\CastHandler;
 use Componenta\DI\Resolver\Attribute\Handler\MakeHandler;
@@ -61,7 +60,7 @@ final readonly class AttributeParameterExecution
     /**
      * @internal
      * @param (Closure():void)|null $beforeConsumption
-     * @return array{result:array{0:int,1:mixed}|null,plan:AttributePlan}
+     * @return array{result:array{0:int,1:mixed}|null,plan:AttributePlan,sourceChecks:list<Closure():void>}
      */
     public function resolveParameterWithPlan(
         ParameterTarget $target,
@@ -72,7 +71,7 @@ final readonly class AttributeParameterExecution
         $declaration = ParameterTargetAccess::declaration($target);
         $plan = $declaration->attributePlan($this->plans);
         if (!$this->hasHandler($plan)) {
-            return ['result' => null, 'plan' => $plan];
+            return ['result' => null, 'plan' => $plan, 'sourceChecks' => []];
         }
 
         $value = ParameterAttributeValue::unresolved();
@@ -81,6 +80,8 @@ final readonly class AttributeParameterExecution
         $processed = [];
         $pendingAttributes = [];
         $companions = [];
+        $mappedInputs = null;
+        $initialCheck = $beforeConsumption;
         $sourceChecks = [];
         do {
             $revision = $this->plans->refreshAvailability();
@@ -172,13 +173,23 @@ final readonly class AttributeParameterExecution
                     $check();
                 }
                 if ($mappedResults !== null) {
-                    // Only mapped objects selected by the adapter can reach the callable.
-                    $sourceChecks = [
-                        ...$sourceChecks,
-                        ...$mappedResults->finish(
-                            is_object($value->value) || ($target->variadic && is_array($value->value)) ? $value->value : null,
-                        ),
-                    ];
+                    if ($mappedInputs === null) {
+                        $mappedInputs = $mappedResults;
+                    } else {
+                        $mappedInputs->includeResults($mappedResults);
+                    }
+                }
+                if ($mappedInputs !== null) {
+                    // Keep checks only for the objects still selected after each transformation.
+                    $sourceChecks = $mappedInputs->selectedChecks(
+                        is_object($value->value) || ($target->variadic && is_array($value->value)) ? $value->value : null,
+                    );
+                    if ($mappedResults !== null) {
+                        foreach ($sourceChecks as $check) {
+                            $check();
+                        }
+                    }
+                    $beforeConsumption = ParameterResolutionBoundary::withMappedSources($initialCheck, $sourceChecks);
                 }
                 if ($currentRevision !== $revision) {
                     // Keep the resolved source and refresh only the remaining handlers.
@@ -190,6 +201,7 @@ final readonly class AttributeParameterExecution
         return [
             'result' => $value->resolved ? [$target->position, $value->value] : null,
             'plan' => $plan,
+            'sourceChecks' => $sourceChecks,
         ];
     }
 
@@ -235,24 +247,7 @@ final readonly class AttributeParameterExecution
             return ParameterAttributeValue::resolved($provided[$target->position]);
         }
 
-        foreach ($target->typeNames as $typeName) {
-            if (RequestParameter::isTransportType($typeName)) {
-                continue;
-            }
-
-            if (!isset($provided[$typeName]) || !array_key_exists($typeName, $provided)) {
-                continue;
-            }
-
-            $candidate = $provided[$typeName];
-            if (is_object($candidate)
-                && $candidate instanceof $typeName
-                && $target->accepts($candidate)
-            ) {
-                return ParameterAttributeValue::resolved($candidate);
-            }
-        }
-
-        return ParameterAttributeValue::unresolved();
+        $candidate = ParameterContextAccess::providedByType($target, $provided);
+        return $candidate === null ? ParameterAttributeValue::unresolved() : ParameterAttributeValue::resolved($candidate);
     }
 }

@@ -24,15 +24,21 @@ Both methods accept `Componenta\Config\Config` and `Componenta\Config\Dependency
 | `make(string $entry, array $params = []): object` | Create an object through the local definition/fallback path; bypass sharing, external lookup and delegators for this entry. Nested dependencies can still use normal container lookups. |
 | `call(mixed $callable, array $params = []): mixed` | Resolve callable parameters and invoke the target. |
 | `resolve(mixed $callable): callable` | Resolve a callable specification without invoking it. |
-| `makeLazy(string $class, callable $initializer): object` | Construct a deferred native lazy ghost through the selected proxy factory. |
-| `makeProxy(string $class, callable $factory): object` | Construct a deferred virtual proxy through the selected proxy factory. |
+| `makeLazy(string $class, callable\|array $initializer): object` | Construct a deferred native lazy ghost through the selected proxy factory. |
+| `makeProxy(string $class, callable\|array $factory): object` | Construct a deferred virtual proxy through the selected proxy factory. |
 | `set(string $id, mixed $entry): void` | Replace a local value or register a definition, invalidating affected caches. |
 | `alias(string $alias, string $target): void` | Add or retarget an alias, with cycle/protected-ID checks. |
 | `delegator(string $id, callable\|string\|array $delegator): void` | Append a delegator to a local entry's result pipeline. |
 | `addContainer(ContainerInterface $container): void` | Add an external PSR-11 provider. |
 | `notifyExternalEntriesChanged(ContainerInterface $provider, string ...$ids): void` | Notify DI that an already registered provider changed specified identifiers. |
 
-Direct construction is also exposed:
+For an explicit method pair, the built-in `call()` and `resolve()` implementations and runtime `delegator()` registration select the receiver and method before autoloading can change referenced array elements. The receiver object retains its identity and mutable state.
+
+`makeLazy()` and `makeProxy()` select the receiver and method at allocation time. This applies to the container, the factory passed to `LazyServiceFactoryInterface::lazy()` and a standalone `ProxyFactory`. On PHP 8.5 and 8.6 a valid array with a qualified parent method emits one `E_DEPRECATED` at allocation. Accessing the object does not repeat the notice. Prefer a closure for a parent method.
+
+The pair must be a valid PHP callable. If PHP reports that the pair is not callable, the container throws `TypeError` before allocation. Exceptions and errors during validation propagate unchanged. The factory interfaces still require a callable.
+
+The constructor accepts the following collaborators and initial bindings.
 
 ```php
 public function __construct(
@@ -45,6 +51,8 @@ public function __construct(
 ```
 
 `EntryResolverInterface` in the constructor belongs to `Componenta\DI\Resolver\Entry`. Direct use requires explicitly assembled collaborators. `ContainerFactory` is the normal application entry point and registers the built-in services and collaborators.
+
+Both construction paths accept a service under its ID or an alias. If two keys in `$services` resolve to the same ID, construction throws `InvalidConfigurationException`, even when the first value is `null`. Register the value once and put the other names in the alias map.
 
 Ordinary `get()` lookup consults external providers in registration order before local entries, except for protected identifiers and aliases resolving to them. External results are not processed by local delegators. See [lookup and object creation](../guide/container.md#lookup-and-object-creation) for the distinction between lookup and creation.
 

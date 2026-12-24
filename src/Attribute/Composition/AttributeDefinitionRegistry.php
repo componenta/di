@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\DI\Attribute\Composition;
 
+use Componenta\DI\Exception\AttributeCompositionException;
 use Componenta\DI\Internal\AttributeDefinitions;
 use Componenta\DI\Internal\AttributeRegistryScope;
 
@@ -32,7 +33,10 @@ final class AttributeDefinitionRegistry extends AttributeRegistryScope
         $this->definitions->seal();
     }
 
-    /** @param class-string $attribute */
+    /**
+     * @param class-string $attribute
+     * @throws AttributeCompositionException If several definitions are equally specific.
+     */
     public function definition(string $attribute): ?AttributeDefinition
     {
         return $this->definitions->definition($attribute);

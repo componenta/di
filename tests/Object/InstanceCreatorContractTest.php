@@ -57,6 +57,36 @@ test('direct instance creation and initialization resolve explicit arguments alo
         ->and($entry->constructions)->toBe(1);
 })->with(['create' => false, 'initialize' => true]);
 
+abstract class FailingParent
+{
+    public function __construct(LogicException $cause)
+    {
+        throw $cause;
+    }
+}
+
+final class FailingChild extends FailingParent {}
+
+test('a direct inherited constructor failure identifies the concrete product', function (bool $initialize): void {
+    [, $runtime] = (new ContainerBuilder())->assemble();
+    $creator = new InstanceCreator($runtime->parameters);
+    $class = new ReflectionClass(FailingChild::class);
+    $cause = new LogicException('Failed to build the child.');
+
+    try {
+        if ($initialize) {
+            $creator->initialize($class->newInstanceWithoutConstructor(), $class, ['cause' => $cause]);
+        } else {
+            $creator->create($class, ['cause' => $cause]);
+        }
+    } catch (ResolutionException $error) {
+        expect($error->serviceId)->toBe(FailingChild::class)
+            ->and($error->getPrevious())->toBe($cause);
+        return;
+    }
+    throw new LogicException('Expected an inherited constructor failure.');
+})->with(['create' => false, 'initialize' => true]);
+
 final class ConstructorlessProduct
 {
     public string $label = 'declared';

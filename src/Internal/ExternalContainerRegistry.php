@@ -7,6 +7,7 @@ namespace Componenta\DI\Internal;
 use Closure;
 use Componenta\DI\Container;
 use Psr\Container\ContainerInterface;
+use Throwable;
 
 /**
  * Holds the ordered external PSR-11 containers used by the main container.
@@ -49,6 +50,7 @@ final class ExternalContainerRegistry
         ExternalLookupProbes $lookupProbes,
         ?Closure $registrationProbe = null,
         int $afterRevision = 0,
+        bool $observeOwner = false,
     ): ?ContainerInterface {
         $probes = $registrationProbe === null ? $lookupProbes->start($id) : null;
         $caller = $probes?->begin();
@@ -74,7 +76,7 @@ final class ExternalContainerRegistry
                             $skipped = true;
                         } else {
                             if ($confirmed['registryRevision'] !== null) {
-                                $lookupProbes->trackLookup($id, availability: true, requireResolvable: $requireResolvable);
+                                $lookupProbes->trackLookup($id, 'availability', $requireResolvable);
                             }
                             if ($confirmed['owns']) {
                                 return $mayInspect($id) ? $container : null;
@@ -112,9 +114,13 @@ final class ExternalContainerRegistry
                 $containers = array_slice($this->containers, $inspected, preserve_keys: true);
                 $inspected += count($containers);
             }
+        } catch (Throwable $e) {
+            // A failed probe cannot replace evidence used by a cached sibling.
+            $observeOwner = false;
+            throw $e;
         } finally {
             if ($probes !== null) {
-                $lookupProbes->finish($id, $probes, $skipped);
+                $lookupProbes->finish($id, $probes, $skipped, $observeOwner ? $requireResolvable : null);
             }
         }
     }

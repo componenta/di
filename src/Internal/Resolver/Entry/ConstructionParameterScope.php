@@ -17,5 +17,6 @@ abstract class ConstructionParameterScope
         protected readonly array $arguments,
         protected readonly array $factoryValues,
         protected readonly ?MappedRequestContext $provenance,
+        protected readonly ?string $requestedId = null,
     ) {}
 }

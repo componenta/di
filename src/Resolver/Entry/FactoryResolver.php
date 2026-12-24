@@ -10,15 +10,18 @@ use Componenta\DI\Definition\ClassDefinition;
 use Componenta\DI\Definition\DefinitionInterface;
 use Componenta\DI\Definition\FactoryDefinition;
 use Componenta\DI\Definition\ReferenceDefinition;
-use Componenta\DI\Exception\ExceptionInterface;
 use Componenta\DI\Exception\InvalidConfigurationException;
 use Componenta\DI\Exception\ResolutionException;
 use Componenta\DI\Internal\AvailableEntryLookup;
+use Componenta\DI\Internal\ResolutionDiagnostics;
 use Componenta\DI\Internal\ResolutionMetadata;
 use Componenta\DI\Internal\Resolver\Entry\ConfiguredFactoryDefinition;
 use Componenta\DI\Internal\Resolver\Entry\FactorySpecificationValidator;
 use Componenta\DI\Internal\Resolver\Entry\PreparedClassDefinition;
 use Componenta\DI\Internal\Resolver\Entry\PreparedFactoryDefinition;
+use Componenta\DI\Internal\Resolver\Parameter\ParameterResolutionBoundary;
+use Componenta\DI\Internal\Resolver\Parameter\Request\MappedRequestContext;
+use Componenta\DI\Internal\Resolver\Parameter\Request\MappedRequestParameterSourceGuard;
 use Componenta\DI\LazyServiceFactoryInterface;
 use Componenta\DI\ProxyFactoryInterface;
 use Componenta\DI\Resolver\Parameter\AutowireByTypeResolver;
@@ -32,6 +35,7 @@ use ReflectionReference;
 use Throwable;
 
 use function Componenta\DI\Internal\is_public_callable;
+use function Componenta\DI\Internal\snapshot_argument_slots;
 use function Componenta\DI\Internal\snapshot_callable_slots;
 
 /** Validates and executes factory definitions without owning registrations. */
@@ -50,8 +54,12 @@ final class FactoryResolver implements DefinitionResolverInterface
     }
 
     /** @param array<string|int, mixed> $params */
-    public function resolveDefinition(string $id, DefinitionInterface $validated, array $params = []): mixed
-    {
+    public function resolveDefinition(
+        string $id,
+        DefinitionInterface $validated,
+        array $params = [],
+        ?string $requestedId = null,
+    ): mixed {
         try {
             if ($validated instanceof PreparedClassDefinition) {
                 return $validated->resolve($this, $params);
@@ -78,13 +86,13 @@ final class FactoryResolver implements DefinitionResolverInterface
 
             $factoryParams = ResolutionMetadata::publicParameters($params);
 
+            // Resolving a factory service can load a previously unknown source.
+            $validated->beforeInvocation?->__invoke();
             return $factory instanceof LazyServiceFactoryInterface
                 ? $factory->lazy($container, $this->proxyFactory, $factoryParams)
                 : $factory($container, $factoryParams);
-        } catch (ExceptionInterface $e) {
-            throw $e;
         } catch (Throwable $e) {
-            throw ResolutionException::forService($id, $e);
+            throw ResolutionDiagnostics::serviceFailure($id, $e, $requestedId);
         }
     }
 
@@ -100,11 +108,24 @@ final class FactoryResolver implements DefinitionResolverInterface
         array $methodCalls,
         bool $autowire,
         array $params,
+        ?MappedRequestContext $provenance,
     ): object {
-        $runtime = ResolutionMetadata::invocationSlots(ResolutionMetadata::publicParameters($params));
+        $runtime = snapshot_argument_slots(ResolutionMetadata::publicParameters($params));
+        $beforeCall = $provenance?->declaredSourceCheck;
+        $implementationCheck = null;
+        if ($provenance !== null) {
+            // Only mapped fields belong in the explicit constructor's variadic tail.
+            $runtime = $provenance->mappedArguments($runtime);
+            $beforeCall?->__invoke();
+            $implementationCheck = MappedRequestParameterSourceGuard::checkAndWatchClass($class, $provenance);
+            if ($implementationCheck !== null) {
+                $beforeCall = ParameterResolutionBoundary::withMappedSources($beforeCall, [$implementationCheck]);
+            }
+        }
         $reflection = new ReflectionClass($class);
         $constructor = $reflection->getConstructor();
         $arguments = $this->arguments($constructor, $constructorParams, $runtime, $autowire);
+        $beforeCall?->__invoke();
         $entry = new $class(...$arguments);
 
         foreach ($methodCalls as $call) {
@@ -115,9 +136,14 @@ final class FactoryResolver implements DefinitionResolverInterface
             if (!is_array($methodParams)) {
                 throw new InvalidConfigurationException('ClassDefinition method parameters must resolve to an array.');
             }
+            $beforeCall?->__invoke();
             $entry->{$call['method']}(...$methodParams);
         }
 
+        if ($implementationCheck !== null) {
+            $implementationCheck();
+            $provenance?->recordPublication($entry, [$implementationCheck]);
+        }
         return $entry;
     }
 
@@ -175,17 +201,23 @@ final class FactoryResolver implements DefinitionResolverInterface
         $positional = [];
         $named = [];
         foreach (array_replace($configured, $runtime) as $key => $value) {
-            $value = array_key_exists($key, $runtime) ? $value : $this->resolveDefinitionValue($value);
             if (is_int($key)) {
                 $positional[$key] = $value;
             } else {
                 $named[$key] = $value;
             }
         }
-        if ($positional === []) {
-            return $arguments + $named;
-        }
         ksort($positional, SORT_NUMERIC);
+        // A reference can run a factory. Resolve it in the order the target receives the arguments.
+        $tail = $positional + $named;
+        foreach ($tail as $key => $value) {
+            if (!array_key_exists($key, $runtime)) {
+                $tail[$key] = $this->resolveDefinitionValue($value);
+            }
+        }
+        if ($positional === []) {
+            return $arguments + $tail;
+        }
 
         // Positional variadic values require the preceding arguments to occupy
         // their native positions. Evaluate omitted defaults only for this call.
@@ -203,7 +235,7 @@ final class FactoryResolver implements DefinitionResolverInterface
                 throw ResolutionException::forParameter($parameter, reason: 'Required argument was not supplied.');
             }
         }
-        return [...$fixed, ...$positional, ...$named];
+        return [...$fixed, ...$tail];
     }
 
     /** @param array<string,true> $references */
@@ -246,7 +278,8 @@ final class FactoryResolver implements DefinitionResolverInterface
         $factory = $definition->factory;
 
         if (is_string($factory) && AvailableEntryLookup::has($this->container, $factory)) {
-            $factory = AvailableEntryLookup::get($this->container, $factory);
+            $serviceId = $factory;
+            $factory = AvailableEntryLookup::get($this->container, $serviceId);
             if (is_array($factory)) {
                 // A service can return caller-owned routing references. Capture
                 // this invocation before validation can autoload application code.
@@ -258,15 +291,12 @@ final class FactoryResolver implements DefinitionResolverInterface
             && is_string($factory[0])
             && AvailableEntryLookup::has($this->container, $factory[0])
         ) {
-            $factory[0] = AvailableEntryLookup::get($this->container, $factory[0]);
+            $serviceId = $factory[0];
+            $factory[0] = AvailableEntryLookup::get($this->container, $serviceId);
         }
 
         if (!$factory instanceof LazyServiceFactoryInterface && !is_public_callable($factory)) {
-            throw new InvalidConfigurationException(sprintf(
-                'Factory service for "%s" resolved to unsupported %s.',
-                $id,
-                get_debug_type($factory),
-            ));
+            throw FactorySpecificationValidator::invalidRoute($id, $definition->factory, $factory, isset($serviceId));
         }
         return $factory;
     }
@@ -280,12 +310,13 @@ final class FactoryResolver implements DefinitionResolverInterface
             $autowire = $definition->autowire;
             FactorySpecificationValidator::assertClassDefinition($id, $class, $methodCalls);
             return new PreparedClassDefinition(
-                static fn(self $resolver, array $params): object => $resolver->classDefinition(
+                static fn(self $resolver, array $params, ?MappedRequestContext $provenance): object => $resolver->classDefinition(
                     $class,
                     $constructorParams,
                     $methodCalls,
                     $autowire,
                     $params,
+                    $provenance,
                 ),
             );
         }

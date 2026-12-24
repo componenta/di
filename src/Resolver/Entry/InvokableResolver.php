@@ -6,9 +6,8 @@ namespace Componenta\DI\Resolver\Entry;
 
 use Componenta\DI\Definition\DefinitionInterface;
 use Componenta\DI\Definition\InvokableDefinition;
-use Componenta\DI\Exception\ExceptionInterface;
 use Componenta\DI\Exception\InvalidConfigurationException;
-use Componenta\DI\Exception\ResolutionException;
+use Componenta\DI\Internal\ResolutionDiagnostics;
 use ReflectionClass;
 use Throwable;
 
@@ -16,18 +15,20 @@ use Throwable;
 final class InvokableResolver implements DefinitionResolverInterface
 {
     /** @param array<string|int, mixed> $params */
-    public function resolveDefinition(string $id, DefinitionInterface $validated, array $params = []): object
-    {
+    public function resolveDefinition(
+        string $id,
+        DefinitionInterface $validated,
+        array $params = [],
+        ?string $requestedId = null,
+    ): object {
         if (!$validated instanceof InvokableDefinition) {
             throw InvalidConfigurationException::forUnsupportedDefinition($validated, self::class);
         }
         $class = $validated->value;
         try {
             return new $class();
-        } catch (ExceptionInterface $e) {
-            throw $e;
         } catch (Throwable $e) {
-            throw ResolutionException::forService($id, $e);
+            throw ResolutionDiagnostics::serviceFailure($id, $e, $requestedId);
         }
     }
 

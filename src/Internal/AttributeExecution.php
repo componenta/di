@@ -14,6 +14,7 @@ use Componenta\DI\Exception\InvalidConfigurationException;
 use Componenta\DI\Exception\ResolutionException;
 use Componenta\DI\Internal\Resolver\Entry\ObjectCreationAccess;
 use Componenta\DI\Internal\Resolver\Entry\ObjectCreationAttempt;
+use Componenta\DI\Internal\Resolver\Entry\ObjectResolutionParameterStore;
 use Componenta\DI\Internal\Resolver\Entry\PropertyValueHandlerAccess;
 use Componenta\DI\Resolver\Attribute\AttributeHandlerInterface;
 use Componenta\DI\Resolver\Attribute\AttributePhase;
@@ -142,6 +143,7 @@ final class AttributeExecution
         ReflectionClass $class,
         AttributePhase $phase,
         ObjectCreationContext|ObjectCreationAttempt $context,
+        ?ObjectResolutionParameterStore $sources = null,
     ): CompletedAttributeGuard {
         $attempt = null;
         if ($context instanceof ObjectCreationAttempt) {
@@ -165,7 +167,8 @@ final class AttributeExecution
         return ObjectCreationAccess::dispatch(
             $context,
             $phase,
-            fn(): CompletedAttributeGuard => $this->dispatchPhase($class, $phase, $context, $instanceReflection, $attempt),
+            fn(): CompletedAttributeGuard => $this->dispatchPhase($class, $phase, $context, $instanceReflection, $attempt, $sources),
+            $sources,
         );
     }
 
@@ -179,6 +182,7 @@ final class AttributeExecution
         ObjectCreationContext $context,
         ?ReflectionObject $instanceReflection,
         ?ObjectCreationAttempt $attempt,
+        ?ObjectResolutionParameterStore $sources,
     ): CompletedAttributeGuard {
         $plan = $this->executionPlan($class);
         $targets = $phase === AttributePhase::BeforeInstantiation
@@ -203,8 +207,8 @@ final class AttributeExecution
                 ObjectCreationAccess::withinProperty(
                     $context,
                     $target,
-                    function () use ($class, $target, $sequence, $context, $attempt): void {
-                        $this->processTarget($class, $target, $sequence, $context, attempt: $attempt);
+                    function () use ($class, $target, $sequence, $context, $attempt, $sources): void {
+                        $this->processTarget($class, $target, $sequence, $context, $sources, attempt: $attempt);
                     },
                     $declaration instanceof ReflectionProperty ? $declaration : null,
                 );
@@ -212,7 +216,7 @@ final class AttributeExecution
                     $completedProperties[$key] = true;
                 }
             } else {
-                $this->processTarget($class, $target, $sequence, $context, $instanceReflection);
+                $this->processTarget($class, $target, $sequence, $context, $sources, $instanceReflection);
             }
         }
         $sequence->recordBootstrapUse($this->bootstrap);
@@ -229,6 +233,7 @@ final class AttributeExecution
         ReflectionClass|ReflectionProperty|ReflectionMethod $target,
         ObjectAttributeSequence $sequence,
         ObjectCreationContext $context,
+        ?ObjectResolutionParameterStore $sources,
         ?ReflectionObject $instanceReflection = null,
         ?ObjectCreationAttempt $attempt = null,
     ): void {
@@ -260,6 +265,8 @@ final class AttributeExecution
                     }
                     $handlerTarget = ReflectionSnapshot::target($member, $class::class === ReflectionClass::class ? $class : $context->class);
                 }
+                // Materializing this attribute can itself load a constructor or SetUp source.
+                $sources?->assertHandlerSourcesUnchanged($context);
                 if ($handler instanceof MakeHandler && $handlerTarget instanceof ReflectionProperty && $context->entry !== null) {
                     MakeHandlerAccess::handle(
                         $handler,

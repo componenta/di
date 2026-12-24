@@ -109,6 +109,46 @@ test('a service cycle inside a Fiber reports the complete chain and permits reco
 })->with(['shared' => false, 'fresh' => true])
     ->with(['direct cycle' => false, 'after a completed nested resolution' => true]);
 
+test('a mixed shared and fresh cycle reports every active service and releases the chain', function (bool $delegated): void {
+    $container = container();
+    $make = static fn(): object => $container->make('middle');
+    if ($delegated) {
+        $container->set('first', new \stdClass());
+        $container->delegator('first', $make);
+    } else {
+        $container->set('first', Definition::factory($make));
+    }
+    $container->set('middle', Definition::factory(static fn(): mixed => $container->get('first')));
+    try {
+        $container->get('first');
+        throw new LogicException('Expected a cycle through the fresh service.');
+    } catch (CircularDependencyException $error) {
+        expect($error->chain)->toBe(['first', 'middle', 'first']);
+    }
+
+    $replacement = new \stdClass();
+    $container->set('middle', Definition::factory(static fn(): object => $replacement));
+    expect($container->get('first'))->toBe($replacement);
+})->with(['factory' => false, 'delegator' => true]);
+
+test('a cycle crossing an external provider reports the local creation and the provider in order', function (bool $fresh): void {
+    $di = container();
+    $external = container();
+    $external->set('external', Definition::factory(static fn(): object => $di->make('middle')));
+    $di->addContainer($external);
+    $di->set('middle', Definition::factory(static fn(): mixed => $di->get('external')));
+    try {
+        $fresh ? $di->make('middle') : $di->get('external');
+        throw new LogicException('Expected an external cycle.');
+    } catch (CircularDependencyException $error) {
+        expect($error->chain)->toBe($fresh ? ['middle', 'external', 'middle'] : ['external', 'middle', 'external']);
+    }
+
+    $replacement = new \stdClass();
+    $di->set('middle', Definition::factory(static fn(): object => $replacement));
+    expect($di->get('external'))->toBe($replacement);
+})->with(['local first' => true, 'external first' => false]);
+
 test('external recursion is detected and the lookup guard is cleared after failure', function (): void {
     $container = container();
     $external = new class ($container) implements ContainerInterface {

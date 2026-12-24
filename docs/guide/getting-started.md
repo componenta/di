@@ -5,7 +5,7 @@
 Install DI 6.0.1 or a later compatible 6.x release. It requires PHP `^8.5.13` and Componenta Config 4. The installation command below keeps Composer on the supported major version and excludes DI 6.0.0, which has a known request validation defect.
 
 ```bash
-composer require "componenta/di:^6.0.1"
+composer require "componenta/di:^6.1"
 ```
 
 Composer installs the runtime dependencies automatically. See the [README](../../README.md#installation) for the version constraints and conflicts, and [composer.json](../../composer.json) for the complete package requirements. The PHP 8.5.13 minimum includes the engine fix for scope and visibility of native first-class callable expressions in trait attributes.

@@ -13,6 +13,8 @@ use Componenta\DI\Resolver\Parameter\Request\RequestDataExtractorInterface;
 use InvalidArgumentException;
 use Psr\Http\Message\ServerRequestInterface;
 
+use function Componenta\DI\Internal\snapshot_argument_slots;
+
 /** Maps one or more PSR-7 request sources into an array or class-typed DTO. */
 #[Attribute(Attribute::TARGET_PARAMETER)]
 final class MapRequest extends RequestMapper implements RequestDataExtractorInterface, CallbackMapperInterface
@@ -51,13 +53,13 @@ final class MapRequest extends RequestMapper implements RequestDataExtractorInte
     ) {
         parent::__construct($map, $conflictPolicy);
 
-        $this->sources = array_values(ResolutionMetadata::invocationSlots($sources));
-        $this->exclude = array_values(ResolutionMetadata::invocationSlots($exclude));
+        $this->sources = array_values(snapshot_argument_slots($sources));
+        $this->exclude = array_values(snapshot_argument_slots($exclude));
         $this->defaults = ResolutionMetadata::snapshot($defaults);
-        $this->cast = ResolutionMetadata::invocationSlots($cast);
+        $this->cast = snapshot_argument_slots($cast);
         $this->sortMap = ResolutionMetadata::snapshot($sortMap);
-        $this->attributes = array_values(ResolutionMetadata::invocationSlots($attributes));
-        $this->files = array_values(ResolutionMetadata::invocationSlots($files));
+        $this->attributes = array_values(snapshot_argument_slots($attributes));
+        $this->files = array_values(snapshot_argument_slots($files));
     }
 
     /** @return array<string|int,mixed> */

@@ -9,8 +9,10 @@ use Componenta\Config\Config;
 use Componenta\Config\ContainerValue;
 use Componenta\DI\Attribute\EntryId;
 use Componenta\DI\Attribute\Lazy;
+use Componenta\DI\Attribute\Make;
 use Componenta\DI\Attribute\Proxy;
 use Componenta\DI\Container;
+use Componenta\DI\Definition\Definition;
 use Componenta\DI\Exception\InvalidConfigurationException;
 use Componenta\DI\Exception\NotFoundException;
 use Componenta\DI\Exception\ResolutionException;
@@ -60,6 +62,34 @@ final class Provider implements ContainerInterface
         return $value;
     }
 }
+
+test('a deferred constructor uses the owner of its dependency at first read', function (string $class, bool $withdraw): void {
+    $di = (new ContainerBuilder())->build();
+    $di->set('source', 'local');
+    $di->delegator('source', static fn(string $value): string => $value . ':decorated');
+    $provider = new Provider();
+    $provider->entries['source'] = 'external';
+    if ($withdraw) {
+        $di->addContainer($provider);
+    }
+    expect($di->get('source'))->toBe($withdraw ? 'external' : 'local:decorated');
+    $entry = $di->get($class);
+    if (!$entry instanceof LazyProduct && !$entry instanceof ProxyProduct) {
+        Assert::fail('Expected a deferred product.');
+    }
+    expect($entry::class)->toBe($class);
+
+    if ($withdraw) {
+        unset($provider->entries['source']);
+        $di->notifyExternalEntriesChanged($provider, 'source');
+    } else {
+        $di->addContainer($provider);
+    }
+
+    expect($entry->value)->toBe($withdraw ? 'local:decorated' : 'external')
+        ->and($di->get($class))->toBe($entry);
+})->with(['ghost' => LazyProduct::class, 'proxy' => ProxyProduct::class])
+    ->with(['new owner' => false, 'withdrawn owner' => true]);
 
 test('a deferred initializer is affected only by a notification for an already read ID', function (
     string $dependency,
@@ -176,6 +206,109 @@ test('provider retrieval is superseded only by a matching external notification'
     }
 })->with(['matching ID' => true, 'unrelated ID' => false]);
 
+test('explicit lazy initialization retries a superseded external read on the same object', function (bool $proxy, bool $affected): void {
+    $di = (new ContainerBuilder())->build();
+    $provider = new Provider();
+    $provider->entries['source'] = 'before';
+    $di->addContainer($provider);
+    $read = static function () use ($di): string {
+        $value = $di->get('source');
+        Assert::assertIsString($value);
+        return $value;
+    };
+    $entry = $proxy
+        ? $di->makeProxy(Product::class, static fn(): Product => new Product($read()))
+        : $di->makeLazy(Product::class, static function (Product $product) use ($read): void {
+            $product->__construct($read());
+        });
+    $provider->onGet = static function (string $id) use ($provider, $di, $affected): void {
+        $provider->onGet = null;
+        $changed = $affected ? $id : 'unrelated';
+        $provider->entries[$changed] = 'after';
+        $di->notifyExternalEntriesChanged($provider, $changed);
+    };
+
+    if ($affected) {
+        expect(static fn(): string => $entry->value)->toThrow(ResolutionException::class, 'external dependency lookup is incomplete');
+    }
+    expect($entry->value)->toBe($affected ? 'after' : 'before');
+})->with(['ghost' => false, 'proxy' => true])
+    ->with(['matching ID' => true, 'unrelated ID' => false]);
+
+final readonly class FallibleProduct
+{
+    public function __construct(public string $value, private LogicException $failure) {}
+
+    public function __destruct()
+    {
+        if ($this->value === 'before') {
+            throw $this->failure;
+        }
+    }
+}
+
+function rejectedProxyCause(Closure $initialize, string $serviceId, LogicException $failure): ResolutionException
+{
+    try {
+        $initialize();
+    } catch (ResolutionException $error) {
+        expect($error->serviceId)->toBe($serviceId)
+            ->and($error->getPrevious())->toBe($failure);
+        $cause = $failure->getPrevious();
+        Assert::assertInstanceOf(ResolutionException::class, $cause);
+        expect($cause->serviceId)->toBe($serviceId);
+        return $cause;
+    }
+
+    Assert::fail('Expected the proxy result to be discarded.');
+}
+
+test('discarding a superseded proxy result keeps both failures and permits a retry', function (bool $injected): void {
+    $di = (new ContainerBuilder())->build();
+    $provider = new Provider();
+    $provider->entries['source'] = 'before';
+    $di->addContainer($provider);
+    $failure = new LogicException('failed to discard the old value');
+    $factory = static function () use ($di, $failure): FallibleProduct {
+        $source = $di->get('source');
+        Assert::assertIsString($source);
+        return new FallibleProduct($source, $failure);
+    };
+    if ($injected) {
+        $di->set(FallibleProduct::class, Definition::factory($factory));
+        $entry = $di->call(static fn(#[Make, Proxy] FallibleProduct $product): FallibleProduct => $product);
+        Assert::assertInstanceOf(FallibleProduct::class, $entry);
+    } else {
+        $entry = $di->makeProxy(FallibleProduct::class, $factory);
+    }
+    $provider->onGet = static function (string $id) use ($provider): void {
+        $provider->onGet = null;
+        Fiber::suspend($id);
+    };
+    $lookup = new Fiber(static fn(): string => $entry->value);
+    expect($lookup->start())->toBe('source');
+    $provider->entries['source'] = 'after';
+    $di->notifyExternalEntriesChanged($provider, 'source');
+
+    $cause = rejectedProxyCause($lookup->resume(...), FallibleProduct::class, $failure);
+    expect($cause->getMessage())->toContain('external dependency lookup is incomplete');
+    expect($entry->value)->toBe('after');
+})->with(['explicit proxy' => false, 'injected proxy' => true]);
+
+test('a failed discard preserves the configured proxy entry and the incompatible backing type', function (): void {
+    $di = (new ContainerBuilder())->build();
+    $failure = new LogicException('failed to discard the incompatible product');
+    $di->set('proxy.backing', Definition::factory(static fn(): FallibleProduct => new FallibleProduct('before', $failure)));
+    $entry = $di->call(static fn(#[Make('proxy.backing'), Proxy] Product $product): Product => $product);
+    Assert::assertInstanceOf(Product::class, $entry);
+
+    $cause = rejectedProxyCause(static fn(): string => $entry->value, 'proxy.backing', $failure);
+    expect($cause->getMessage())->toContain(Product::class, FallibleProduct::class);
+
+    $di->set('proxy.backing', Definition::factory(static fn(): Product => new Product('corrected')));
+    expect($entry->value)->toBe('corrected');
+});
+
 test('a provider retrieval uses the mutation state of its observed nested read for publication', function (string $consumer, string $change, bool $affected): void {
     $di = (new ContainerBuilder())
         ->addServices([
@@ -245,12 +378,30 @@ test('a provider retrieval uses the mutation state of its observed nested read f
         $deferred = $di->get($consumer);
         Assert::assertInstanceOf($expectedType, $deferred);
     }
+    $id = $affected ? 'value' : 'unrelated';
+    $registration = null;
+    if ($change === 'pending append') {
+        $di->delegator('other.product', 'other.decorator');
+        $candidate = new Provider();
+        $candidate->entries[$id] = 'after';
+        $candidate->onHas = static function (string $entry) use ($candidate): void {
+            if ($entry === 'other.decorator') {
+                $candidate->onHas = null;
+                Fiber::suspend('inspecting provider');
+            }
+        };
+        $registration = new Fiber(static fn() => $di->addContainer($candidate));
+        expect($registration->start())->toBe('inspecting provider');
+    }
+
     $provider->pause = true;
     $fiber = new Fiber(static fn(): mixed => $deferred === null ? $di->get('consumer') : $deferred->value);
     expect($fiber->start())->toBe('read source');
 
-    $id = $affected ? 'value' : 'unrelated';
-    if ($change === 'append') {
+    if ($registration !== null) {
+        $registration->resume();
+        expect($registration->isTerminated())->toBeTrue();
+    } elseif ($change === 'append') {
         $other = new Provider();
         $other->entries[$id] = 'after';
         $di->addContainer($other);
@@ -295,12 +446,131 @@ test('a provider retrieval uses the mutation state of its observed nested read f
         'decorated unrelated binding' => ['delegator', false],
         'registered observed owner' => ['append', true],
         'registered unrelated owner' => ['append', false],
+        'registration already in progress takes over the observed value' => ['pending append', true],
+        'registration already in progress takes over an unrelated value' => ['pending append', false],
         'republished the same scalar' => ['same scalar', false],
         'republished the same null' => ['same null', false],
         'republished a scalar with a requested alias pipeline' => ['same decorated base', true],
         'republished a scalar with only a canonical pipeline' => ['same base with canonical pipeline', false],
         'changed the sign of zero' => ['signed zero', true],
     ]);
+
+test('registration stops reconsidering a reopened alias after its pending read is superseded', function (bool $nested, bool $triggerFirst): void {
+    $di = (new ContainerBuilder())
+        ->addServices(['local' => 'current', 'trigger' => 'ready'])
+        ->addFactory('consumer', sourceProduct(...))
+        ->build();
+    $di->alias('route', Config::class);
+    $source = new Provider();
+    $source->entries = ['source' => 'before'];
+    $candidate = new Provider();
+    $source->onGet = static function () use ($di, $source, $nested, $candidate, $triggerFirst): void {
+        $source->onGet = null;
+        $ids = $triggerFirst ? ['trigger', 'route'] : ['route', 'trigger'];
+        $values = [];
+        foreach ($ids as $id) {
+            $values[$id] = $di->get($id);
+        }
+        expect($values['route'])->toBeInstanceOf(Config::class)->and($values['trigger'])->toBe('ready');
+        if ($nested) {
+            $di->addContainer($candidate);
+        } else {
+            Fiber::suspend('read protected alias');
+        }
+    };
+    $di->addContainer($source);
+    $read = new Fiber(static fn(): mixed => $di->get('consumer'));
+
+    $candidate->entries = ['marker' => 'registered'];
+    $candidate->onHas = static function (string $id) use ($di): void {
+        if ($id === 'route') {
+            throw new LogicException('A superseded read no longer requires an owner.');
+        }
+        if ($id === 'trigger') {
+            $di->alias('route', 'local');
+        }
+    };
+    if ($nested) {
+        $read->start();
+    } else {
+        expect($read->start())->toBe('read protected alias');
+        $di->addContainer($candidate);
+        $read->resume();
+    }
+    $candidate->onHas = null;
+
+    expect($di->get('marker'))->toBe('registered')
+        ->and($di->get('route'))->toBe('current')
+        ->and($read->getReturn())->toEqual(new Product('before'))
+        ->and($di->get('consumer'))->not->toBe($read->getReturn());
+})->with(['registration in a different execution' => false, 'registration inside the read' => true])
+    ->with(['protected alias first' => false, 'trigger first' => true]);
+
+final readonly class SuspendingSource implements ContainerInterface
+{
+    /** @param Closure():string $read */
+    public function __construct(private Closure $read) {}
+
+    public function has(string $id): bool
+    {
+        return $id === 'source';
+    }
+
+    public function get(string $id): string
+    {
+        if (!$this->has($id)) {
+            throw NotFoundException::forService($id);
+        }
+        $value = ($this->read)();
+        if (Fiber::getCurrent() !== null) {
+            Fiber::suspend($value);
+        }
+        return $value;
+    }
+}
+
+test('an ownership notification between reads invalidates the first answer during registration', function (): void {
+    $di = (new ContainerBuilder())
+        ->addService('value', 'local')
+        ->addFactory('consumer', sourceProduct(...))
+        ->build();
+    $di->addContainer(new SuspendingSource(static function () use ($di): string {
+        $value = $di->get('value');
+        Assert::assertIsString($value);
+        if ($value === 'original') {
+            $di->has('trigger');
+        }
+        return $value;
+    }));
+    $earlier = new Provider();
+    $earlier->entries = ['value' => 'original'];
+    $di->addContainer($earlier);
+    $first = new Fiber(static fn(): mixed => $di->get('source'));
+    expect($first->start())->toBe('original');
+
+    $candidate = new Provider();
+    $candidate->entries = ['value' => 'after'];
+    $candidate->onHas = static function (string $id) use ($candidate): void {
+        if ($id === 'trigger') {
+            $candidate->onHas = null;
+            Fiber::suspend('inspecting provider');
+        }
+    };
+    $registration = new Fiber(static fn() => $di->addContainer($candidate));
+    expect($registration->start())->toBe('inspecting provider');
+    unset($earlier->entries['value']);
+    $di->notifyExternalEntriesChanged($earlier, 'value');
+    $second = new Fiber(static fn(): mixed => $di->get('consumer'));
+    expect($second->start())->toBe('local');
+    $registration->resume();
+    $second->resume();
+    $first->resume();
+
+    expect($first->getReturn())->toBe('original')
+        ->and($second->getReturn())->toEqual(new Product('local'))
+        ->and($di->get('value'))->toBe('after')
+        ->and($di->get('consumer'))->toEqual(new Product('after'));
+});
 
 test('registration inspects only unfinished reads that a candidate could take over', function (string $scenario): void {
     $di = (new ContainerBuilder())
@@ -373,6 +643,74 @@ final class CaseDecorator
     }
 }
 
+test('registration refreshes a delegator added after its owner was checked for an external read', function (): void {
+    $lower = CaseDecorator::class . '::lower';
+    $upper = CaseDecorator::class . '::upper';
+    $di = (new ContainerBuilder())
+        ->addServices(['product' => 'Example', 'route' => $lower, 'trigger' => $lower])
+        ->build();
+    $earlier = new Provider();
+    $earlier->entries = ['source' => 'ready'];
+    $candidate = new Provider();
+    $candidate->entries = ['route' => $upper, 'trigger' => $upper];
+    $candidate->onHas = static function (string $id) use ($di, $earlier): void {
+        if ($id === 'trigger') {
+            $earlier->onHas = static function (string $id) use ($di, $earlier): void {
+                if ($id === 'trigger') {
+                    $earlier->onHas = null;
+                    $di->delegator('product', 'route');
+                    expect($di->get('product'))->toBe('example');
+                }
+            };
+        }
+    };
+    $earlier->onGet = static function () use ($di, $candidate, $earlier): void {
+        $earlier->onGet = null;
+        $di->resolve('route');
+        $di->resolve('trigger');
+        $di->addContainer($candidate);
+    };
+    $di->addContainer($earlier);
+
+    expect($di->get('source'))->toBe('ready')
+        ->and($di->get('route'))->toBe($upper)
+        ->and($di->get('product'))->toBe('EXAMPLE');
+});
+
+test('a pending read replaces a provisional delegator dependency during ownership inspection', function (): void {
+    $owner = __NAMESPACE__ . '\\LateOwner_' . bin2hex(random_bytes(6));
+    $lower = CaseDecorator::class . '::lower';
+    $upper = CaseDecorator::class . '::upper';
+    $di = (new ContainerBuilder())
+        ->addServices(['product' => 'Example', $owner => $lower])
+        ->addFactory('consumer', sourceProduct(...))
+        ->build();
+    $di->delegator('product', [$owner, 'upper']);
+    $di->addContainer(new SuspendingSource(static function () use ($di, $owner): string {
+        $value = $di->call($owner, ['value' => 'Example']);
+        Assert::assertIsString($value);
+        return $value;
+    }));
+    $read = new Fiber(static fn(): mixed => $di->get('consumer'));
+    $candidate = new Provider();
+    $candidate->entries = [$owner => $upper];
+    $candidate->onHas = static function (string $id) use ($di, $owner, $candidate, $read): void {
+        if ($id === $owner) {
+            $candidate->onHas = null;
+            class_alias(CaseDecorator::class, $owner);
+            expect($di->get('product'))->toBe('EXAMPLE')
+                ->and($read->start())->toBe('example');
+        }
+    };
+
+    $di->addContainer($candidate);
+    $read->resume();
+
+    expect($read->getReturn())->toEqual(new Product('example'))
+        ->and($di->resolve($owner))->toBe($upper)
+        ->and($di->get('consumer'))->toEqual(new Product('EXAMPLE'));
+});
+
 test('registration reuses ordinary provider answers across lookup modes', function (string $entryId): void {
     $lower = CaseDecorator::class . '::lower';
     $di = (new ContainerBuilder())
@@ -427,26 +765,30 @@ test('ownership probes do not add their own reads to the retrieval registration 
     $candidate = new Provider();
     $candidate->entries = ['read.during.probe' => 'candidate value'];
     $checks = [];
-    $candidate->onHas = static function (string $id) use ($di, &$checks): void {
+    $availability = [];
+    $candidate->onHas = static function (string $id) use ($di, &$checks, &$availability): void {
         $checks[] = $id;
         if ($id === 'value') {
-            expect($di->has('read.during.probe'))->toBeFalse();
+            $availability[] = $di->has('read.during.probe');
         }
     };
     $source = new Provider();
     $source->entries = ['source' => 'before'];
-    $source->onGet = static function (string $id) use ($di, $source, $candidate): void {
+    $source->onGet = static function (string $id) use ($di, $source, $candidate, &$checks, &$availability): void {
         if ($id === 'source') {
             $source->onGet = null;
             expect($di->get('value'))->toBe('before');
             $di->addContainer($candidate);
+            expect($checks)->toBe(['value'])
+                ->and($availability)->toBe([false]);
         }
     };
     $di->addContainer($source);
 
     $value = $di->get('consumer');
 
-    expect($checks)->toBe(['value'])
+    expect($checks)->toBe(['value', 'value', 'read.during.probe'])
+        ->and($availability)->toBe([false, true])
         ->and($value)->toEqual(new Product('before'))
         ->and($di->get('consumer'))->toBe($value)
         ->and($di->get('read.during.probe'))->toBe('candidate value');

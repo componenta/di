@@ -13,6 +13,7 @@ use Componenta\DI\Attribute\Composition\Capability\ValueProvider;
 use Componenta\DI\Attribute\Composition\Capability\ValueTransformer;
 use Componenta\DI\Attribute\Composition\CapabilityPolicy;
 use Componenta\DI\Attribute\Composition\Rule\ProxyCompositionRule;
+use Componenta\DI\Exception\AttributeCompositionException;
 use Componenta\DI\Exception\InvalidConfigurationException;
 use ReflectionClass;
 use ReflectionFunction;
@@ -286,7 +287,7 @@ final class AttributeDefinitions
             return array_values($matches)[0];
         }
 
-        throw new InvalidConfigurationException(sprintf(
+        throw new AttributeCompositionException(sprintf(
             'Attribute "%s" matches multiple equally specific semantic definitions: %s.',
             $attributeClass,
             implode(', ', array_keys($matches)),

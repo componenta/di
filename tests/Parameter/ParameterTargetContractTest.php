@@ -8,6 +8,8 @@ use Attribute;
 use Componenta\DI\Resolver\Target\ParameterTarget;
 use ReflectionParameter;
 
+use function Componenta\DI\Tests\Support\runJsonFixture;
+
 #[Attribute(Attribute::TARGET_PARAMETER | Attribute::IS_REPEATABLE)]
 class TargetLabel
 {
@@ -232,19 +234,15 @@ test('scalar targets retain their original validation with a disabled or replace
         $target = new \Componenta\DI\Resolver\Target\ParameterTarget(new ReflectionParameter(static fn(?float $value): ?float => $value, 0));
         echo json_encode([$target->accepts(1), $target->accepts(1.5), $target->accepts(null), $target->accepts('1'), $target->accepts(false)], JSON_THROW_ON_ERROR);
         PHP;
-    $process = new \Symfony\Component\Process\Process([
-        PHP_BINARY,
-        '-n',
+    $result = runJsonFixture(
         '-d',
         'disable_functions=gettype',
         '-r',
         $script,
         dirname(__DIR__, 2) . '/vendor/autoload.php',
         $replace ? 'replace' : 'disabled',
-    ]);
-    $process->mustRun();
-    expect($process->getErrorOutput())->toBe('')
-        ->and(json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR))->toBe([true, true, true, false, false]);
+    );
+    expect($result)->toBe([true, true, true, false, false]);
 })->with(['disabled' => false, 'replaced' => true]);
 
 test('prepared scalar checks preserve the original predicate under a replaced native builtin', function (): void {
@@ -264,18 +262,14 @@ test('prepared scalar checks preserve the original predicate under a replaced na
         }
         echo json_encode($results, JSON_THROW_ON_ERROR);
         PHP;
-    $process = new \Symfony\Component\Process\Process([
-        PHP_BINARY,
-        '-n',
+    $result = runJsonFixture(
         '-d',
         'disable_functions=is_int',
         '-r',
         $script,
         dirname(__DIR__, 2) . '/vendor/autoload.php',
-    ]);
-    $process->mustRun();
-    expect($process->getErrorOutput())->toBe('')
-        ->and(json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR))->toBe([[true, true], [false, false], [true, true], [false, false]]);
+    );
+    expect($result)->toBe([[true, true], [false, false], [true, true], [false, false]]);
 });
 
 test('mixed and untyped targets accept callable-shaped values without native callable discovery', function (\Closure $callback): void {

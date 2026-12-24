@@ -24,8 +24,6 @@ final readonly class AuditMutableValidationDto
 
 final class AuditOffsetCaster implements CasterInterface
 {
-    public string $name { get => 'audit-offset'; }
-
     public function __construct(private int $offset) {}
 
     public function cast(mixed $value): mixed

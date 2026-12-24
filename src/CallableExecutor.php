@@ -23,6 +23,7 @@ use Throwable;
 
 use function Componenta\DI\Internal\is_magic_closure_trampoline;
 use function Componenta\DI\Internal\is_qualified_method_pair;
+use function Componenta\DI\Internal\snapshot_argument_slots;
 use function Componenta\DI\Internal\snapshot_callable_slots;
 use function Componenta\DI\Internal\try_capture_qualified_callable;
 
@@ -48,15 +49,15 @@ final class CallableExecutor implements CallableExecutorInterface
         try {
             $resolver = $this->callableResolver;
             $builtIn = $resolver::class === CallableResolver::class;
-            // The exact built-in resolver owns both the input and result route
-            // slots before any application lookup. A custom implementation
-            // must still receive and return independently owned slots.
-            $source = !$builtIn && is_array($callable) ? CallableInspector::snapshot($callable) : $callable;
             if ($builtIn
-                && (is_string($source) || (is_array($source) && is_qualified_method_pair($source)))
+                && (is_string($callable) || (is_array($callable) && is_qualified_method_pair($callable)))
             ) {
+                // Even loading the invocation bridge can rebind the route.
+                $source = is_array($callable) ? CallableInspector::snapshot($callable) : $callable;
                 [$resolved, $qualified] = CallableInvocationResolver::resolve($resolver, $source);
             } else {
+                // Only the built-in public resolver snapshots its own input.
+                $source = !$builtIn && is_array($callable) ? CallableInspector::snapshot($callable) : $callable;
                 $resolved = $resolver->resolve($source);
             }
             if (is_array($resolved)) {
@@ -69,7 +70,7 @@ final class CallableExecutor implements CallableExecutorInterface
                         ?? throw InvalidCallableException::forValue($callable);
                 }
             }
-            $arguments = $this->resolveArguments($resolved, $params);
+            $arguments = $this->resolveArguments($resolved, $params, $magicClosure);
         } catch (ExceptionInterface $e) {
             throw $e;
         } catch (Throwable $e) {
@@ -78,7 +79,8 @@ final class CallableExecutor implements CallableExecutorInterface
 
         // Binding and body failures retain their native form. Retain the
         // original receiver for a qualified static route through invocation.
-        if ($qualified !== null && $resolved instanceof Closure
+        // A regular method must not autoload a magic adapter after argument checks.
+        if ($qualified !== null && $magicClosure && $resolved instanceof Closure
             && ($magic = CallableMagicInvocation::prepare($resolved, $arguments)) !== null
         ) {
             return call_user_func_array($magic[0], $magic[1]);
@@ -100,10 +102,12 @@ final class CallableExecutor implements CallableExecutorInterface
 
     /**
      * @param array<string|int,mixed> $params
+     * @param-out bool $magicClosure
      * @return array<string|int,mixed>
      */
-    private function resolveArguments(callable $callable, array $params): array
+    private function resolveArguments(callable $callable, array $params, ?bool &$magicClosure): array
     {
+        $magicClosure = false;
         if ($callable instanceof PreparedCallable) {
             return ResolutionMetadata::publicParameters($params);
         }
@@ -121,22 +125,24 @@ final class CallableExecutor implements CallableExecutorInterface
             // per invocation; stable named/method callables remain cacheable.
             $reflection = new ReflectionFunction($callable);
             if (is_magic_closure_trampoline($reflection)) {
+                $magicClosure = true;
                 return ResolutionMetadata::publicParameters($params);
             }
-            $params = ResolutionMetadata::invocationSlots($params);
+            $params = snapshot_argument_slots($params);
             /** @var list<ReflectionParameter> $parameters */
             $parameters = array_values($reflection->getParameters());
             $plan = $this->parameters->prepare($parameters, $callable);
             return $this->parameters->resolvePrepared($plan, $params);
         }
 
+        // Both reflection and plan validation can autoload application code.
+        // Magic dispatch still needs the original reference-bearing arguments.
+        $selected = snapshot_argument_slots($params);
         $key = self::cacheKey($callable);
         $cached = $this->callablePlans[$key] ?? null;
         if ($cached !== null) {
-            // Plan availability can itself invoke autoloaders.
-            $params = ResolutionMetadata::invocationSlots($params);
             if ($this->parameters->isCurrentPlan($cached)) {
-                return $this->parameters->resolvePrepared($cached, $params);
+                return $this->parameters->resolvePrepared($cached, $selected);
             }
             unset($this->callablePlans[$key]);
         }
@@ -145,9 +151,6 @@ final class CallableExecutor implements CallableExecutorInterface
         if ($reflection === null) {
             // Magic-dispatched names can vary on every call and have no signature to cache.
             return ResolutionMetadata::publicParameters($params);
-        }
-        if ($cached === null) {
-            $params = ResolutionMetadata::invocationSlots($params);
         }
 
         /** @var list<ReflectionParameter> $parameters */
@@ -158,7 +161,7 @@ final class CallableExecutor implements CallableExecutorInterface
             $this->callablePlans[$key] = $plan;
         }
 
-        return $this->parameters->resolvePrepared($plan, $params);
+        return $this->parameters->resolvePrepared($plan, $selected);
     }
 
     private static function cacheKey(callable $callable): string

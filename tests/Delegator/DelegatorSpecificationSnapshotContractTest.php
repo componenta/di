@@ -6,6 +6,8 @@ namespace Componenta\DI\Tests\Delegator\DelegatorSpecificationSnapshotContract;
 
 use Componenta\DI\Tests\Support\ContainerBuilder;
 
+use function Componenta\DI\Tests\Support\runContainerFixture;
+
 final readonly class Result
 {
     public function __construct(
@@ -30,6 +32,10 @@ final class Decorator
         return new Result($entry, $this, 'alternative', $this->label);
     }
 }
+
+test('the first runtime delegator captures its method before any autoload', function (): void {
+    expect(runContainerFixture('CallableCold.php', 'delegator', 'container'))->toBe(['original', 'replacement']);
+});
 
 test('delegator admission freezes direct callable references while preserving owner state', function (bool $runtime): void {
     $original = new Decorator('original');
@@ -68,12 +74,12 @@ test('delegator admission freezes direct callable references while preserving ow
         ->and($container->get('base'))->toBe($fresh);
 })->with(['bootstrap' => false, 'runtime' => true]);
 
-test('deferred delegator snapshots keep routing aligned with warm cache invalidation', function (bool $runtime): void {
+test('deferred delegator snapshots keep routing aligned with warm cache invalidation', function (bool $runtime, bool $reversed): void {
     $original = new Decorator('original');
     $replacement = new Decorator('replacement');
     $owner = 'decorator.owner';
     $method = 'decorate';
-    $specification = [&$owner, &$method];
+    $specification = $reversed ? [1 => &$method, 0 => &$owner] : [&$owner, &$method];
     $builder = (new ContainerBuilder())
         ->addService('base', 'initial')
         ->addService('decorator.owner', $original)
@@ -109,7 +115,7 @@ test('deferred delegator snapshots keep routing aligned with warm cache invalida
         throw new \LogicException('Expected the refreshed decorated result.');
     }
     expect($fresh->owner)->toBe($replacement);
-})->with(['bootstrap' => false, 'runtime' => true]);
+})->with(['bootstrap' => false, 'runtime' => true])->with(['ordered' => false, 'reversed' => true]);
 
 final class StaticDecorator
 {

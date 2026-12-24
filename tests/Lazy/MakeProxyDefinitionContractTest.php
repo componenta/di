@@ -11,6 +11,8 @@ use Componenta\DI\Attribute\Composition\Capability\ValueProvider;
 use Componenta\DI\Attribute\Make;
 use Componenta\DI\Attribute\Proxy;
 use Componenta\DI\Container;
+use Componenta\DI\Exception\ResolutionException;
+use Componenta\DI\FactoryInterface;
 use Componenta\DI\Internal\ResolutionRuntime;
 use Componenta\DI\Object\ObjectPipeline;
 use Componenta\DI\Resolver\Attribute\AttributeHandlerInterface;
@@ -21,10 +23,12 @@ use Componenta\DI\Resolver\Entry\ObjectCreationContext;
 use Componenta\DI\Resolver\Parameter\ParametersResolver;
 use Componenta\DI\Tests\Support\ContainerBuilder;
 use LogicException;
+use PHPUnit\Framework\Assert;
 use ReflectionAttribute;
 use ReflectionClass;
 use ReflectionProperty;
 use Reflector;
+use RuntimeException;
 
 use function Componenta\DI\Tests\Support\fixtureInstance;
 
@@ -45,6 +49,83 @@ final class SelectedMakeProperty
     #[Make, Proxy]
     public SelectedMakeProduct $value;
 }
+
+#[Proxy(SelectedMakeProduct::class)]
+final class MisconfiguredClassProxy
+{
+    public int $value = 1;
+}
+
+test('a class proxy cannot redirect creation to another concrete type', function (): void {
+    $container = (new ContainerBuilder())->build();
+
+    try {
+        $container->make(MisconfiguredClassProxy::class);
+        Assert::fail('A class proxy accepted an explicit backing class.');
+    } catch (ResolutionException $failure) {
+        expect($failure->serviceId)->toBe(MisconfiguredClassProxy::class)
+            ->and($failure->getPrevious())->toBeInstanceOf(LogicException::class)
+            ->and($failure->getMessage())->toContain('Class-level #[Proxy]');
+    }
+});
+
+test('an empty Make entry is rejected before the parameter target is called', function (): void {
+    $container = (new ContainerBuilder())->build();
+    $target = static fn(#[Make('')] SelectedMakeProduct $product) => Assert::fail('Unexpected dispatch.');
+
+    try {
+        $container->call($target);
+        Assert::fail('An explicit empty entry was ignored.');
+    } catch (ResolutionException $failure) {
+        expect($failure->parameterName)->toBe('product')
+            ->and($failure->getPrevious())->toBeInstanceOf(LogicException::class)
+            ->and($failure->getMessage())->toContain('Make entry');
+    }
+});
+
+test('a failed Make factory preserves its cause and releases the injection point for a retry', function (bool $property): void {
+    $cause = new RuntimeException('Creation failed.');
+    $factory = new class ($cause) implements FactoryInterface {
+        public function __construct(private ?RuntimeException $failure) {}
+
+        public function make(string $entry, array $params = []): object
+        {
+            if ($this->failure !== null) {
+                $cause = $this->failure;
+                $this->failure = null;
+                throw $cause;
+            }
+            return new SelectedMakeProduct();
+        }
+    };
+    $container = (new ContainerBuilder())
+        ->replaceAttributeDefinitions()
+        ->addAttributeDefinition(static fn(Container $container): AttributeDefinition => new AttributeDefinition(
+            Make::class,
+            new MakeHandler($factory, $container, new AttributePlanBuilder(new AttributeDefinitionRegistry())),
+            [ValueProvider::class],
+        ))
+        ->build();
+    $target = static fn(#[Make] SelectedMakeProduct $product): SelectedMakeProduct => $product;
+    $resolve = $property
+        ? static fn() => fixtureInstance($container->make(SelectedMakeProperty::class), SelectedMakeProperty::class)->value
+        : static fn() => $container->call($target);
+
+    try {
+        $resolve();
+        Assert::fail('The failed factory supplied a value.');
+    } catch (ResolutionException $failure) {
+        expect($failure->getPrevious())->toBe($cause);
+        if ($property) {
+            expect($failure->propertyClass)->toBe(SelectedMakeProperty::class)
+                ->and($failure->propertyName)->toBe('value');
+        } else {
+            expect($failure->parameterName)->toBe('product');
+        }
+    }
+
+    expect($resolve())->toBeInstanceOf(SelectedMakeProduct::class);
+})->with(['property' => true, 'parameter' => false]);
 
 function selectedMakeParameter(#[Make, Proxy] SelectedMakeProduct $value): SelectedMakeProduct
 {

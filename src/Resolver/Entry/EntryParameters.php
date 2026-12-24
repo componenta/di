@@ -9,6 +9,7 @@ use Componenta\DI\FactoryInterface;
 use Componenta\DI\Internal\AvailableEntryLookup;
 use Componenta\DI\Internal\ResolutionMetadata;
 use Componenta\DI\Internal\Resolver\Entry\ConstructionParameterScope;
+use Componenta\DI\Internal\Resolver\Parameter\Request\MappedRequestResultCapture;
 
 /** Parameters for one construction that can be forwarded without losing their origin. */
 final class EntryParameters extends ConstructionParameterScope
@@ -34,10 +35,24 @@ final class EntryParameters extends ConstructionParameterScope
     /** @param non-empty-string $entry */
     public function forwardTo(FactoryInterface $factory, string $entry): object
     {
-        return match (true) {
-            $factory instanceof Container => AvailableEntryLookup::make($factory, $entry, $this),
-            $factory instanceof EntryParametersFactoryInterface => $factory->makeEntry($entry, $this),
-            default => $factory->make($entry, $this->factoryValues),
-        };
+        if ($this->provenance?->tracksPublication() === true) {
+            return MappedRequestResultCapture::map($this->provenance, fn(): object => $this->make($factory, $entry));
+        }
+        return $this->make($factory, $entry);
+    }
+
+    /** @param non-empty-string $entry */
+    private function make(FactoryInterface $factory, string $entry): object
+    {
+        if ($factory instanceof Container) {
+            $result = AvailableEntryLookup::make($factory, $entry, $this);
+        } elseif ($factory instanceof EntryParametersFactoryInterface) {
+            $result = $factory->makeEntry($entry, $this);
+        } else {
+            $this->provenance?->declaredSourceCheck?->__invoke();
+            $result = $factory->make($entry, $this->factoryValues);
+        }
+        $this->provenance?->recordForwarding($result);
+        return $result;
     }
 }

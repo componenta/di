@@ -12,11 +12,13 @@ use Componenta\DI\Internal\AttributeExecution;
 use Componenta\DI\Internal\CompletedAttributeGuard;
 use Componenta\DI\Internal\EntryLookupRevision;
 use Componenta\DI\Internal\ObjectAttributeAccess;
+use Componenta\DI\Internal\ResolutionDiagnostics;
 use Componenta\DI\Internal\Resolver\Parameter\ParameterExecution;
 use Componenta\DI\Internal\Resolver\Parameter\ParameterExecutionAccess;
 use Componenta\DI\Internal\Resolver\Parameter\PreparedParameterPlan;
 use Componenta\DI\Internal\Resolver\Parameter\Request\MappedRequestContext;
 use Componenta\DI\Internal\Resolver\Parameter\Request\MappedRequestParameterSourceGuard;
+use Componenta\DI\Internal\Resolver\Parameter\Request\MappedRequestResultCapture;
 use Componenta\DI\Object\CreationStrategy;
 use Componenta\DI\ProxyFactoryInterface;
 use Componenta\DI\Resolver\Attribute\AttributeHandlerInterface;
@@ -28,6 +30,8 @@ use Componenta\DI\Resolver\Entry\SetUp\SetUpValueUnwrapperInterface;
 use Componenta\DI\Resolver\Parameter\ParametersResolver;
 use ReflectionClass;
 use ReflectionMethod;
+use Throwable;
+use WeakReference;
 
 /** Runs the object creation lifecycle and keeps ownership of parameter sources. @internal */
 final class ObjectCreation
@@ -36,6 +40,7 @@ final class ObjectCreation
     private readonly AttributeExecution $attributes;
     private readonly ParameterExecution $parameters;
     private readonly ObjectResolutionParameterStore $parametersStore;
+    private readonly EntryParameters $emptyParameters;
 
     public function __construct(
         AttributeProcessor $attributes,
@@ -48,6 +53,8 @@ final class ObjectCreation
             throw new InvalidConfigurationException('Object and parameter processing must use the same attribute plans.');
         }
         $this->parametersStore = new ObjectResolutionParameterStore();
+        // Standalone pipelines also need argument capture ready before the first create().
+        $this->emptyParameters = ConstructionParameters::from([]);
         $this->objectPlans = new ObjectPlans($this->parameters, $this->attributes);
     }
 
@@ -115,10 +122,17 @@ final class ObjectCreation
             throw new InvalidConfigurationException('Supply one source of construction parameters.');
         }
         // Metadata discovery may run autoloaders. Capture supplied slots first.
-        $input = $params === [] ? null : ConstructionParameters::from($params);
+        $input = $params === [] ? $this->emptyParameters : ConstructionParameters::from($params);
         $metadata = $this->objectPlans->metadata($class);
         $className = $metadata->class->getName();
-        $input ??= ConstructionParameters::from([]);
+        $provenance = ConstructionParameters::provenance($input);
+        $provenance?->declaredSourceCheck?->__invoke();
+        $fields = $resolveParameters === null ? null : MappedRequestResultCapture::currentMapping($className);
+        $mapping = $fields?->publication;
+        $fallback = null;
+        if ($fields !== null && $resolveParameters !== null) {
+            $resolveParameters = self::mappedSupplier($resolveParameters, $fields, $fallback);
+        }
         if (!$metadata->hasAttributeHandlers) {
             $target = $metadata->attributeTarget;
             $completed = $this->attributes->skippedBeforePhase($target);
@@ -134,6 +148,7 @@ final class ObjectCreation
                 $completed,
                 $constructorProof,
                 $provenance,
+                ConstructionParameters::requestedId($parameters),
             );
             if ($constructorProof !== null) {
                 $completed = $completed->with($constructorProof);
@@ -144,19 +159,21 @@ final class ObjectCreation
                 $attempt = ObjectCreationAccess::begin(
                     $metadata->class,
                     ConstructionParameters::invocationArguments($parameters),
-                    $this->parameterReadGuard($metadata, $provenance !== null),
+                    $this->parameterReadGuard($metadata, $provenance),
                 );
                 $creation = $attempt->context;
                 $this->parametersStore->attach($creation, $parameters);
                 $attempt->initialize($entry);
-                $after = $this->attributes->processTracked($target, AttributePhase::AfterInstantiation, $attempt);
+                $after = $this->afterInstantiation($metadata, $attempt, $constructorProof);
             } else {
                 $this->attributes->recordBootstrapUse($target, AttributePhase::AfterInstantiation);
                 $after = $this->attributes->skippedAfterPhase($target);
             }
             $completed = $completed->with($after);
             $completed->assertUnchanged();
-            $configure?->__invoke($entry);
+            if ($configure !== null) {
+                $this->configure($entry, $configure, $constructorProof, $creation ?? null);
+            }
             $completed->assertUnchanged();
             $constructorProof?->assertParameterSourcesUnchanged();
             if (isset($creation)) {
@@ -172,7 +189,12 @@ final class ObjectCreation
             return $entry;
         }
 
-        MappedRequestParameterSourceGuard::assertClassNoConflicts($className, ConstructionParameters::provenance($input));
+        MappedRequestParameterSourceGuard::assertClassNoConflicts($className, $provenance);
+        // The requested interface may have no constructor. Capture the selected
+        // class before a creation policy or a later argument loads a source.
+        $pending = $provenance?->tracksPublication()
+            ? MappedRequestParameterSourceGuard::watchMappedClass($className, $provenance)
+            : null;
 
         $parameterSource = $resolveParameters === null
             ? $input
@@ -183,7 +205,7 @@ final class ObjectCreation
             $parameterSource instanceof Closure
                 ? static fn(): array => ConstructionParameters::invocationArguments($parameterSource())
                 : ConstructionParameters::invocationArguments($parameterSource),
-            $this->parameterReadGuard($metadata, ConstructionParameters::provenance($input) !== null || $resolveParameters !== null),
+            $this->parameterReadGuard($metadata, $provenance, $resolveParameters !== null),
         );
         $creation = $attempt->context;
         $this->parametersStore->attach($creation, $parameterSource);
@@ -198,11 +220,33 @@ final class ObjectCreation
         $recordCompletion = $resolveParameters === null ? null : static function (Closure $completion) use (&$complete): void {
             $complete = $completion;
         };
-        return match ($creation->strategy) {
+        $entry = match ($creation->strategy) {
             CreationStrategy::Eager => $this->eager($metadata, $constructorPlan, $attempt, $completed, $configure, $recordCompletion),
             CreationStrategy::Lazy => $this->lazy($metadata, $constructorPlan, $attempt, $completed, $configure, $resolveParameters),
             CreationStrategy::Proxy => $this->proxy($metadata, $constructorPlan, $attempt, $completed, $configure, $resolveParameters),
         };
+        $unread = $mapping !== null && $this->parametersStore->hasUnreadSupplier($creation);
+        if ($creation->strategy === CreationStrategy::Eager) {
+            if ($unread) {
+                // NoConstructor and no handler requested any arguments.
+                $mapping->recordConstruction($entry, null);
+            }
+        } else {
+            if (!$unread && $resolveParameters !== null) {
+                // A before-instantiation handler may already have read the supplier.
+                $provenance = $this->parametersStore->resolvedProvenance($creation);
+                if ($provenance !== null) {
+                    $pending = MappedRequestParameterSourceGuard::checkAndWatchClass($className, $provenance, autoload: false);
+                }
+            }
+            $provenance?->recordPublication($entry, $pending === null ? [] : [$pending]);
+            // Even a supplier read by a creation handler runs again on retry.
+            // Only the object forwarded by the factory keeps its original field names.
+            $mapping?->deferArguments($entry, static function (MappedRequestContext $fields) use (&$fallback): void {
+                $fallback = $fields;
+            });
+        }
+        return $entry;
     }
 
     /**
@@ -232,6 +276,8 @@ final class ObjectCreation
                 $completed,
                 $constructorProof,
                 ConstructionParameters::provenance($parameters),
+                // A proxy initializes on access. Its original lookup alias may now name another service.
+                $publishedAs === null ? ConstructionParameters::requestedId($parameters) : null,
             );
         } else {
             $entry = $metadata->class->newInstanceWithoutConstructor();
@@ -242,10 +288,12 @@ final class ObjectCreation
         }
         $completed->assertUnchanged();
         $attempt->initialize($entry);
-        $after = $this->attributes->processTracked($metadata->attributeTarget, AttributePhase::AfterInstantiation, $attempt);
+        $after = $this->afterInstantiation($metadata, $attempt, $constructorProof);
         $completed = $completed->with($after);
         $completed->assertUnchanged();
-        $configure?->__invoke($entry);
+        if ($configure !== null) {
+            $this->configure($entry, $configure, $constructorProof, $creation);
+        }
         $completed->assertUnchanged();
         $constructorProof?->assertParameterSourcesUnchanged();
         $this->parametersStore->assertSetupSourcesUnchanged($creation);
@@ -299,10 +347,12 @@ final class ObjectCreation
                     $attemptCompleted = $constructorProof === null ? $completed : $completed->with($constructorProof);
                     $attemptCompleted->assertUnchanged();
                     $attempt->initialize($entry);
-                    $after = $this->attributes->processTracked($metadata->attributeTarget, AttributePhase::AfterInstantiation, $attempt);
+                    $after = $this->afterInstantiation($metadata, $attempt, $constructorProof);
                     $attemptCompleted = $attemptCompleted->with($after);
                     $attemptCompleted->assertUnchanged();
-                    $configure?->__invoke($entry);
+                    if ($configure !== null) {
+                        $this->configure($entry, $configure, $constructorProof, $context);
+                    }
                     $attemptCompleted->assertUnchanged();
                     $constructorProof?->assertParameterSourcesUnchanged();
                     $this->parametersStore->assertSetupSourcesUnchanged($context);
@@ -351,15 +401,17 @@ final class ObjectCreation
                     $recordCompletion = $resolveParameters === null ? null : static function (Closure $completion) use (&$complete): void {
                         $complete = $completion;
                     };
+                    $attempt = $this->freshAttempt($creation);
                     $entry = $this->eager(
                         $metadata,
                         $constructorPlan,
-                        $this->freshAttempt($creation),
+                        $attempt,
                         $completed,
                         $configure,
                         $recordCompletion,
                         publishedAs: $proxy,
                     );
+                    unset($attempt);
                     if ($complete === null) {
                         EntryLookupRevision::assertCompleteSince($lookupRevision, $metadata->class->getName());
                     } else {
@@ -370,11 +422,55 @@ final class ObjectCreation
                     return $entry;
                 } finally {
                     if (!$succeeded) {
-                        $creation = $this->freshAttempt($creation, $resolveParameters);
+                        // Release the product here so a throwing destructor preserves the original failure.
+                        try {
+                            $creation = $this->freshAttempt($creation, $resolveParameters);
+                            unset($attempt, $entry);
+                        } catch (Throwable $failure) {
+                            throw ResolutionDiagnostics::serviceFailure($metadata->class->getName(), $failure, null);
+                        }
                     }
                 }
             },
         );
+    }
+
+    /** @param Closure(object):void $configure */
+    private function configure(
+        object $entry,
+        Closure $configure,
+        ?CompletedAttributeGuard $constructorProof,
+        ?ObjectCreationContext $context,
+    ): void {
+        // The constructor or the last handler may have loaded a conflicting source.
+        $constructorProof?->assertParameterSourcesUnchanged();
+        if ($context !== null) {
+            $this->parametersStore->assertSetupSourcesUnchanged($context);
+        }
+        $configure($entry);
+    }
+
+    private function afterInstantiation(
+        ObjectMetadata $metadata,
+        ObjectCreationAttempt $attempt,
+        ?CompletedAttributeGuard $constructorProof,
+    ): CompletedAttributeGuard {
+        $context = $attempt->context;
+        $provenance = $this->parametersStore->resolvedProvenance($context);
+        if (!$context->constructorEnabled) {
+            $this->parametersStore->watchSkippedConstructor($context, $metadata);
+        }
+        $track = $constructorProof !== null && ($constructorProof->hasMappedSources() || $provenance !== null);
+        if ($track) {
+            $this->parametersStore->setConstructorProof($context, $constructorProof);
+        }
+        try {
+            return $this->attributes->processTracked($metadata->attributeTarget, AttributePhase::AfterInstantiation, $attempt, $this->parametersStore);
+        } finally {
+            if ($track) {
+                $this->parametersStore->setConstructorProof($context, null);
+            }
+        }
     }
 
     /**
@@ -413,6 +509,23 @@ final class ObjectCreation
         }
     }
 
+    /**
+     * Only a plain array needs the field names forwarded to the resulting lazy
+     * object. EntryParameters supplies its own, possibly narrower, origin.
+     * @param Closure(): (array<string|int,mixed>|EntryParameters) $resolveParameters
+     * @return Closure():EntryParameters
+     */
+    private static function mappedSupplier(Closure $resolveParameters, MappedRequestContext $fields, ?MappedRequestContext &$fallback): Closure
+    {
+        $active = WeakReference::create($fields);
+        return static function () use ($resolveParameters, $active, &$fallback): EntryParameters {
+            $values = $resolveParameters();
+            return $values instanceof EntryParameters
+                ? $values
+                : ConstructionParameters::capture($values, ($fallback ?? $active->get())?->suppliedFields($values));
+        };
+    }
+
     /** @param (Closure(): (array<string|int,mixed>|EntryParameters))|null $resolveParameters */
     private function freshAttempt(
         ObjectCreationAttempt $creation,
@@ -433,22 +546,25 @@ final class ObjectCreation
     }
 
     /** @return (Closure(ObjectCreationContext):void)|null */
-    private function parameterReadGuard(ObjectMetadata $metadata, bool $mayHaveProvenance): ?Closure
+    private function parameterReadGuard(ObjectMetadata $metadata, ?MappedRequestContext $provenance, bool $deferred = false): ?Closure
     {
-        if (!$mayHaveProvenance) {
+        if ($provenance === null && !$deferred) {
             return null;
         }
         $targets = MappedRequestParameterSourceGuard::potentialSourceTargets($metadata->constructorTargets);
-        if ($targets === []) {
+        // A deferred supplier may carry a declared type with sources absent on the implementation.
+        if (!$deferred && $targets === [] && $provenance?->declaredSourceCheck === null) {
             return null;
         }
         $owner = $metadata->class->getName();
         $store = $this->parametersStore;
 
         return static function (ObjectCreationContext $context) use ($store, $targets, $owner): void {
+            $provenance = ConstructionParameters::provenance($store->get($context));
+            $provenance?->declaredSourceCheck?->__invoke();
             MappedRequestParameterSourceGuard::assertTargetsProvenanceNoConflicts(
                 $targets,
-                ConstructionParameters::provenance($store->get($context)),
+                $provenance,
                 $owner,
                 autoload: false,
             );
@@ -477,7 +593,9 @@ final class ObjectCreation
             $resolving = true;
             try {
                 $parameters = ConstructionParameters::from($resolveParameters());
-                MappedRequestParameterSourceGuard::assertClassNoConflicts($class, ConstructionParameters::provenance($parameters));
+                $provenance = ConstructionParameters::provenance($parameters);
+                MappedRequestParameterSourceGuard::assertClassNoConflicts($class, $provenance);
+                $provenance?->declaredSourceCheck?->__invoke();
                 return $resolved = $parameters;
             } finally {
                 $resolving = false;

@@ -27,7 +27,8 @@ use Error;
 use ReflectionFunction;
 use ReflectionParameter;
 use stdClass;
-use Symfony\Component\Process\Process;
+
+use function Componenta\DI\Tests\Support\runJsonFixture;
 
 final class FixedPipelineValue implements ParameterResolverInterface
 {
@@ -87,21 +88,16 @@ test('cold resolver registration respects a seal or a prior registration publish
     string $result,
 ): void {
     $root = dirname(__DIR__, 2);
-    $process = new Process([
-        PHP_BINARY,
-        '-n',
+    $actual = runJsonFixture(
         $root . '/tests/Fixtures/ParameterResolverRegistrationCold.php',
         $root . '/vendor/autoload.php',
         $scenario,
+    );
+    expect($actual)->toBe([
+        'loads' => 1,
+        'failure' => $failure,
+        'result' => [$result],
     ]);
-    $process->mustRun();
-
-    expect($process->getErrorOutput())->toBe('')
-        ->and(json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR))->toBe([
-            'loads' => 1,
-            'failure' => $failure,
-            'result' => [$result],
-        ]);
 })->with([
     'pipeline sealed during loading' => ['seal', 'Parameter resolver pipeline is sealed and cannot be changed.', 'fallback'],
     'resolver added during loading' => ['register', 'Parameter resolver ' . AttributeParameterResolver::class . ' is already registered.', 'attribute'],
