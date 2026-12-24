@@ -42,7 +42,7 @@ jobs:
       - name: Validate Composer metadata
         run: composer validate --strict
 
-      - uses: componenta/skeleton/.github/actions/source-packages@2c0aa0e7f18ed503844073c6c363c11c7b0056c8
+      - uses: componenta/skeleton/.github/actions/source-packages@846742991dd8994be7b95d45e2b9f6adfda6afa0
         with:
           packages: config
       - name: Install dependencies
@@ -111,7 +111,7 @@ jobs:
             "prefer-stable": true
           }
           JSON
-      - uses: componenta/skeleton/.github/actions/source-packages@2c0aa0e7f18ed503844073c6c363c11c7b0056c8
+      - uses: componenta/skeleton/.github/actions/source-packages@846742991dd8994be7b95d45e2b9f6adfda6afa0
         with:
           manifest: ${{ env.DI_CONSUMER }}/consumer/composer.json
           packages: config
@@ -151,7 +151,7 @@ jobs:
       - name: Validate Composer metadata
         run: composer validate --strict
 
-      - uses: componenta/skeleton/.github/actions/source-packages@2c0aa0e7f18ed503844073c6c363c11c7b0056c8
+      - uses: componenta/skeleton/.github/actions/source-packages@846742991dd8994be7b95d45e2b9f6adfda6afa0
         with:
           packages: config
       - name: Install dependencies
@@ -182,7 +182,7 @@ jobs:
       - name: Validate Composer metadata
         run: composer validate --strict
 
-      - uses: componenta/skeleton/.github/actions/source-packages@2c0aa0e7f18ed503844073c6c363c11c7b0056c8
+      - uses: componenta/skeleton/.github/actions/source-packages@846742991dd8994be7b95d45e2b9f6adfda6afa0
         with:
           packages: config
       - name: Install dependencies
@@ -243,7 +243,7 @@ jobs:
           ini-values: memory_limit=2G
           tools: composer:v2
 
-      - uses: componenta/skeleton/.github/actions/source-packages@2c0aa0e7f18ed503844073c6c363c11c7b0056c8
+      - uses: componenta/skeleton/.github/actions/source-packages@846742991dd8994be7b95d45e2b9f6adfda6afa0
         with:
           packages: config
       - name: Download the exact inventory and dependency lock
