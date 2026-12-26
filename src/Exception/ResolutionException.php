@@ -10,6 +10,8 @@ use ReflectionProperty;
 use RuntimeException;
 use Throwable;
 
+use function Componenta\DI\Internal\snapshot_argument_slots;
+
 /**
  * Raised when the container cannot produce a value for a service, a parameter,
  * or a property.
@@ -22,6 +24,12 @@ use Throwable;
  */
 final class ResolutionException extends RuntimeException implements ExceptionInterface
 {
+    /** @var array<string|int, string> */
+    public readonly array $providedParameterTypes;
+
+    /** @var array<int, string> */
+    public readonly array $resolvedParameterTypes;
+
     /**
      * @param array<string|int, string> $providedParameterTypes
      * @param array<int, string> $resolvedParameterTypes
@@ -38,11 +46,13 @@ final class ResolutionException extends RuntimeException implements ExceptionInt
         public readonly ?string $propertyClass = null,
         public readonly ?string $propertyType = null,
         public readonly ?string $serviceId = null,
-        public readonly array $providedParameterTypes = [],
-        public readonly array $resolvedParameterTypes = [],
+        array $providedParameterTypes = [],
+        array $resolvedParameterTypes = [],
         public readonly ?string $actualType = null,
         ?Throwable $previous = null,
     ) {
+        $this->providedParameterTypes = snapshot_argument_slots($providedParameterTypes);
+        $this->resolvedParameterTypes = snapshot_argument_slots($resolvedParameterTypes);
         parent::__construct($message, 0, $previous);
     }
 

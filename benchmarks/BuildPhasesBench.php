@@ -23,11 +23,13 @@ namespace Componenta\DI\Benchmarks\Build {
     use Componenta\Config\Environment;
     use Componenta\DI\ConfigKey;
     use Componenta\DI\ContainerFactory;
+    use Psr\Container\ContainerInterface;
+    use RuntimeException;
 
     final readonly class BenchmarkInvokable {}
 
     /** @param array<string,mixed> $sections */
-    function buildContainer(array $sections): object
+    function buildContainer(array $sections): ContainerInterface
     {
         return (new ContainerFactory())->create(
             new Config([], new Environment([])),
@@ -83,9 +85,19 @@ namespace Componenta\DI\Benchmarks\Build {
     ];
 
     $cases = [
-        'build/empty' => static fn(): object => buildContainer([]),
-        'build/representative' => static fn(): object => buildContainer($representative),
+        'build/empty' => static fn(): ContainerInterface => buildContainer([]),
+        'build/representative' => static fn(): ContainerInterface => buildContainer($representative),
     ];
+
+    $control = $cases['build/representative']();
+    if (!$control->get('benchmark.factory') instanceof \stdClass
+        || !$control->get('benchmark.invokable') instanceof BenchmarkInvokable
+        || $control->get('benchmark.base') !== 'base:decorated'
+        || $control->get('benchmark.alias') !== 'base'
+    ) {
+        throw new RuntimeException('The representative container must register and resolve every fixture entry.');
+    }
+    unset($control);
 
     printf("PHP %s, builds %d\n", PHP_VERSION, $iterations);
     printf("%-24s %14s %14s\n", 'case', 'latency', 'operations/s');

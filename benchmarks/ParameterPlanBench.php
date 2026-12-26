@@ -88,6 +88,7 @@ namespace Componenta\DI\Benchmarks\ParameterPlan {
         'three' => ['a' => 1, 'b' => 'value', 'c' => true],
         'six' => ['a' => 1, 'b' => 'value', 'c' => true, 'd' => 1.5, 'e' => [], 'f' => null],
     ];
+    $expectedByMethod = ['one' => [1], 'three' => [1, 'value', true], 'six' => [1, 'value', true, 1.5, [], null]];
 
     printf("PHP %s, iterations %d\n", PHP_VERSION, $iterations);
     printf("%-28s %14s %14s\n", 'case', 'latency', 'operations/s');
@@ -103,6 +104,11 @@ namespace Componenta\DI\Benchmarks\ParameterPlan {
             $method . '/resolve-targets' => static fn() => $parameters->resolveTargets($targets, $provided),
             $method . '/resolve-prepared' => static fn() => ParameterExecutionAccess::for($parameters)->resolvePrepared($plan, $provided),
         ];
+
+        $expected = $expectedByMethod[$method];
+        if ($cases[$method . '/resolve-targets']() !== $expected || $cases[$method . '/resolve-prepared']() !== $expected) {
+            throw new \RuntimeException('Expected the same argument vector from both resolution routes for ' . $method . '.');
+        }
 
         foreach ($cases as $name => $operation) {
             $result = benchmark($operation, $iterations);

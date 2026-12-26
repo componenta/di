@@ -1,0 +1,29 @@
+name: Minimum PHP production consumer
+description: Install the current DI revision with its lowest production dependencies on PHP 8.5.13
+runs:
+  using: composite
+  steps:
+    - name: Install and verify the consumer
+      shell: bash
+      run: |
+        php -r 'printf("PHP %s\n", PHP_VERSION); exit(PHP_VERSION === "8.5.13" ? 0 : 1);'
+        curl --fail --silent --show-error --location --output "$RUNNER_TEMP/di-composer.phar" https://getcomposer.org/download/2.11.3/composer.phar
+        printf '%s  %s\n' '04f8b003da4e3a2459056591fbfebd02b4dc3e5adeb158616b90cf55a65113ec' "$RUNNER_TEMP/di-composer.phar" | sha256sum --check
+        consumer_workspace="$(mktemp -d "$RUNNER_TEMP/di-minimum-consumer.XXXXXX")"
+        mkdir "$consumer_workspace/package" "$consumer_workspace/consumer"
+        git archive HEAD | tar -x -C "$consumer_workspace/package"
+        cat > "$consumer_workspace/consumer/composer.json" <<'JSON'
+        {
+          "require": {"componenta/di": "*@dev"},
+          "repositories": [
+            {"type": "path", "url": "../package", "options": {"symlink": false}}
+          ],
+          "minimum-stability": "stable",
+          "prefer-stable": true
+        }
+        JSON
+        php "$RUNNER_TEMP/di-composer.phar" update --working-dir="$consumer_workspace/consumer" \
+          --prefer-lowest --prefer-stable --no-dev --no-interaction --no-progress --prefer-dist
+        cmp "$consumer_workspace/package/composer.json" "$consumer_workspace/consumer/vendor/componenta/di/composer.json"
+        diff -r "$consumer_workspace/package/src" "$consumer_workspace/consumer/vendor/componenta/di/src"
+        php tests/consumer-smoke.php "$consumer_workspace/consumer/vendor/autoload.php"

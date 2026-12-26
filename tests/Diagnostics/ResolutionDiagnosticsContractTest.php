@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Componenta\DI\Tests\Diagnostics\ResolutionDiagnosticsContract;
 
+use Componenta\DI\Exception\CircularDependencyException;
+use Componenta\DI\Exception\MutationRetirementException;
 use Componenta\DI\Exception\ResolutionException;
 use Componenta\DI\Resolver\Parameter\ParameterResolutionContext;
 use Componenta\DI\Resolver\Parameter\ParameterResolverInterface;
@@ -73,4 +75,29 @@ test('resolution diagnostics preserve supplied and completed parameter types and
     $resolver->fail = false;
     expect($container->call([DiagnosticCallable::class, 'invoke'], [3, 'provided']))->toBe([3, 'provided'])
         ->and(DiagnosticCallable::$calls)->toBe(1);
+});
+
+test('public diagnostic arrays preserve their original values after caller references change', function (): void {
+    $cause = new RuntimeException('original cause');
+    $causeSlot = $cause;
+    $chainSlot = 'initial';
+    $typeSlot = 'string';
+    $retirement = new MutationRetirementException('service', [&$causeSlot]);
+    $cycle = new CircularDependencyException([&$chainSlot, 'next', 'initial']);
+    $resolution = new ResolutionException(
+        'Cannot resolve value',
+        providedParameterTypes: ['value' => &$typeSlot],
+        resolvedParameterTypes: [1 => &$typeSlot],
+    );
+
+    $causeSlot = new RuntimeException('replacement');
+    $chainSlot = 'changed';
+    $typeSlot = 'int';
+
+    expect($retirement->causes)->toBe([$cause])
+        ->and($retirement->getPrevious())->toBe($cause)
+        ->and($cycle->chain)->toBe(['initial', 'next', 'initial'])
+        ->and($cycle->getMessage())->toBe('Circular dependency detected: initial -> next -> initial.')
+        ->and($resolution->providedParameterTypes)->toBe(['value' => 'string'])
+        ->and($resolution->resolvedParameterTypes)->toBe([1 => 'string']);
 });

@@ -386,7 +386,8 @@ final class DelegatorRegistry
                     $callables[] = $delegator;
                     continue;
                 }
-                $callables[] = $resolver->resolve($delegator);
+                $resolved = $resolver->resolve($delegator);
+                $callables[] = is_array($resolved) ? snapshot_callable_slots($resolved) : $resolved;
                 // The supplied executor can use the owner while resolving
                 // even when it returns a native callable.
                 if ($standaloneDependencies !== null) {

@@ -6,6 +6,8 @@ namespace Componenta\DI\Exception;
 
 use RuntimeException;
 
+use function Componenta\DI\Internal\snapshot_argument_slots;
+
 /**
  * Thrown when a cycle is detected while resolving services or aliases.
  *
@@ -14,18 +16,22 @@ use RuntimeException;
  */
 final class CircularDependencyException extends RuntimeException implements ExceptionInterface
 {
+    /** @var list<string> */
+    public readonly array $chain;
+
     /**
      * @param list<string> $chain Resolution chain ending with the repeated id.
      */
     public function __construct(
-        public readonly array $chain,
+        array $chain,
         string $message = '',
         ?\Throwable $previous = null,
     ) {
+        $this->chain = snapshot_argument_slots($chain);
         if ($message === '') {
             $message = sprintf(
                 'Circular dependency detected: %s.',
-                implode(' -> ', $chain),
+                implode(' -> ', $this->chain),
             );
         }
 

@@ -203,6 +203,38 @@ test('class definition union diagnostics preserve configured and runtime argumen
     throw new LogicException('Ambiguous definition autowiring must report its merged argument context.');
 });
 
+final class LaterUnionConstructor
+{
+    public function __construct(public int $count, public Left|Right $value) {}
+}
+
+final class LaterUnionMethod
+{
+    public function configure(int $count, Left|Right $value): void {}
+}
+
+test('class definition diagnostics retain completed arguments before an ambiguous union', function (bool $constructor): void {
+    $definition = $constructor
+        ? ClassDefinition::create(LaterUnionConstructor::class)->constructor(['count' => 7])
+        : ClassDefinition::create(LaterUnionMethod::class)->call('configure', ['count' => 7]);
+    $container = builder()
+        ->addService(Left::class, new LeftValue())
+        ->addService(Right::class, new RightValue())
+        ->addDefinition('diagnostic', $definition->autowire())
+        ->build();
+
+    try {
+        $container->make('diagnostic');
+    } catch (ResolutionException $error) {
+        expect($error->parameterName)->toBe('value')
+            ->and($error->parameterPosition)->toBe(1)
+            ->and($error->providedParameterTypes)->toBe(['count' => 'int'])
+            ->and($error->resolvedParameterTypes)->toBe([0 => 'int']);
+        return;
+    }
+    throw new LogicException('Ambiguous definition autowiring must report its completed argument context.');
+})->with(['constructor' => true, 'configured method' => false]);
+
 test('ambiguous union candidates fail before any factory executes', function (string $kind): void {
     $calls = [];
     $container = targetDefinition(builder()

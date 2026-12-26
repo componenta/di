@@ -87,6 +87,28 @@ test('class definition arrays retain their final available integer key and appen
     }
 });
 
+test('adding method calls keeps a consecutive list after the caller removed a record', function (bool $empty): void {
+    $initial = ['method' => 'configure', 'params' => ['payload' => ['initial']]];
+    $initialCalls = $empty ? [] : [$initial];
+    $nextCall = ['method' => 'configure', 'params' => ['payload' => ['next']]];
+    $lastCall = ['method' => 'configure', 'params' => ['payload' => ['last']]];
+    $calls = $initialCalls;
+    $removed = $empty ? PHP_INT_MAX : 1;
+    $calls[$removed] = $initial;
+    unset($calls[$removed]);
+    if (!array_is_list($calls)) {
+        throw new \LogicException('The starting method calls must still form a list.');
+    }
+
+    $base = new ClassDefinition(Product::class, methodCalls: $calls);
+    $next = $base->call($nextCall['method'], $nextCall['params']);
+    $last = $next->call($lastCall['method'], $lastCall['params']);
+
+    expect($base->methodCalls)->toBe($initialCalls)
+        ->and($next->methodCalls)->toBe([...$initialCalls, $nextCall])
+        ->and($last->methodCalls)->toBe([...$initialCalls, $nextCall, $lastCall]);
+})->with(['initial call' => false, 'empty with exhausted append index' => true]);
+
 test('class definition snapshots detach referenced slots without reordering mixed keys', function (): void {
     $value = 'initial';
     $service = new \stdClass();

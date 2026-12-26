@@ -186,6 +186,35 @@ test('a supplied delegator resolver handles deferred ids while native callables 
         ->and($container->get('product'))->toBe($result);
 });
 
+test('a custom delegator resolver keeps its selected method while the chain executes', function (): void {
+    $resolver = new class () implements CallableExecutorInterface {
+        public string $method = 'decorate';
+
+        public function call(mixed $callable, array $params = []): never
+        {
+            throw new LogicException('Delegators invoke their resolved native callable directly.');
+        }
+
+        public function resolve(mixed $callable): callable
+        {
+            $selected = [new NativeDecorator(), &$this->method];
+            if (!is_callable($selected)) {
+                throw new LogicException('Expected a valid application decorator.');
+            }
+            return $selected;
+        }
+    };
+    $container = new Container(new CompositeResolver(), $resolver);
+    $container->set('product', new Product('base'));
+    $container->delegator('product', static function (Product $entry) use ($resolver): Product {
+        $resolver->method = 'decorateStatic';
+        return $entry;
+    });
+    $container->delegator('product', 'application.decorator');
+
+    expect($container->get('product'))->toEqual(new Product('base:method'));
+});
+
 test('retrying delegator selection keeps only its configured dependency', function (): void {
     $failure = new LogicException('The first decorator selection failed.');
     $resolver = new class ($failure) implements CallableExecutorInterface {

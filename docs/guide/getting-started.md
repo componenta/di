@@ -2,7 +2,7 @@
 
 ## Requirements and installation
 
-Install DI 6.0.1 or a later compatible 6.x release. It requires PHP `^8.5.13` and Componenta Config 4. The installation command below keeps Composer on the supported major version and excludes DI 6.0.0, which has a known request validation defect.
+Install DI 6.1 or a later compatible 6.x release. It requires PHP `^8.5.13` and Componenta Config `^4.1`.
 
 ```bash
 composer require "componenta/di:^6.1"
@@ -12,7 +12,7 @@ Composer installs the runtime dependencies automatically. See the [README](../..
 
 ## Create a container
 
-`Componenta\Config\ConfigFactory` invokes configuration providers and returns a composition containing runtime `Config` and separate `DependencyDefinitions`. Pass both to `Componenta\DI\ContainerFactory::create()`. The returned `ContainerValue` contains the same `Config` and the constructed `Container`. Its own `get()` supports an optional expected class or interface and throws `InvalidContainerValueException` from Componenta Config if the resolved value does not match. Use its `container` property for DI-specific methods such as `make()` and `call()`; see the [container factory reference](../api/container.md#containerfactory).
+`Componenta\Config\ConfigFactory` invokes configuration providers and returns a composition containing runtime `Config` and separate `DependencyDefinitions`. Pass both to `Componenta\DI\ContainerFactory::create()`. The returned `ContainerValue` contains the same `Config` and the constructed `Container`. Its `get($id)` forwards the PSR-11 lookup. Use `service($id, $type)` to require an object of the expected class or interface. It throws `InvalidContainerValueException` if the value fails the check. The `container` property exposes DI methods such as `make()` and `call()`. See the [container factory reference](../api/container.md#containerfactory).
 
 This example extends the [README quick start](../../README.md#quick-start) with an explicit factory and application configuration. Save it as `configured-greeting.php` next to the application's `composer.json` and run `php configured-greeting.php`.
 

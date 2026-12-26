@@ -136,22 +136,39 @@ test('lazy adapters report a qualified parent method once at allocation', functi
     }
 })->with(['initialize', 'create'])->with(['container', 'injected', 'factory']);
 
-test('native allocation keeps a qualified static callback owner until initialization', function (bool $proxy): void {
-    $factory = new ProxyFactory();
+test('lazy allocation keeps a qualified static callback owner until initialization or discard', function (
+    string $entry,
+    string $method,
+    bool $initialize,
+): void {
+    $factory = match ($entry) {
+        'injected' => injectedFactory(),
+        'factory' => new ProxyFactory(),
+        default => (new ContainerBuilder())->build(),
+    };
     $owner = new Replacement();
     $reference = WeakReference::create($owner);
-    $route = [$owner, Original::class . ($proxy ? '::create' : '::initialize')];
+    $route = [$owner, Original::class . '::' . $method];
     set_error_handler(static fn(): bool => true, E_DEPRECATED);
     try {
-        $object = $proxy ? $factory->makeProxy(Product::class, $route) : $factory->makeLazy(Product::class, $route);
+        if (!is_callable($route)) {
+            throw new \LogicException('Expected a valid qualified static callback.');
+        }
+        $object = $method === 'create' ? $factory->makeProxy(Product::class, $route) : $factory->makeLazy(Product::class, $route);
     } finally {
         restore_error_handler();
     }
     unset($owner, $route);
-    expect($reference->get() !== null)->toBeTrue()
-        ->and($object->value)->toBe('original')
-        ->and($reference->get())->toBeNull();
-})->with(['ghost' => false, 'proxy' => true]);
+    expect($reference->get())->not->toBeNull();
+    if ($initialize) {
+        expect($object->value)->toBe('original');
+    } else {
+        unset($object);
+    }
+    expect($reference->get())->toBeNull();
+})->with(['container', 'injected', 'factory'])
+    ->with(['ghost' => 'initialize', 'proxy' => 'create'])
+    ->with(['initialize' => true, 'discard' => false]);
 
 test('a qualified native callback keeps PHP reference diagnostics at first access', function (bool $proxy): void {
     $method = $proxy ? 'createByReference' : 'initializeByReference';

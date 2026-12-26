@@ -2,7 +2,7 @@
 
 ## Требования и установка
 
-Устанавливайте DI 6.0.1 или более позднюю совместимую версию ветки 6.x. Требуются PHP `^8.5.13` и Componenta Config 4. Команда ниже ограничивает выбор совместимой основной версией и исключает DI 6.0.0 с известным дефектом валидации HTTP-запросов.
+Устанавливайте DI 6.1 или более позднюю совместимую версию ветки 6.x. Требуются PHP `^8.5.13` и Componenta Config `^4.1`.
 
 ```bash
 composer require "componenta/di:^6.1"
@@ -12,7 +12,7 @@ Composer автоматически устанавливает зависимо�
 
 ## Создание контейнера
 
-`Componenta\Config\ConfigFactory` вызывает провайдеры конфигурации и возвращает композицию, содержащую конфигурацию приложения в `Config` и отдельные определения зависимостей в `DependencyDefinitions`. Оба объекта передаются в `Componenta\DI\ContainerFactory::create()`. Возвращаемый `ContainerValue` содержит тот же `Config` и созданный `Container`. Его метод `get()` принимает необязательный ожидаемый класс или интерфейс и при несоответствии результата выбрасывает `InvalidContainerValueException` из Componenta Config. Для методов DI, таких как `make()` и `call()`, используйте свойство `container`; см. [справочник фабрики контейнера](../api/container.md#containerfactory).
+`Componenta\Config\ConfigFactory` вызывает провайдеры конфигурации и возвращает композицию, содержащую конфигурацию приложения в `Config` и отдельные определения зависимостей в `DependencyDefinitions`. Оба объекта передаются в `Componenta\DI\ContainerFactory::create()`. Возвращаемый `ContainerValue` содержит тот же `Config` и созданный `Container`. Метод `get($id)` передаёт запрос контейнеру по PSR-11. Метод `service($id, $type)` проверяет, что результат является объектом ожидаемого класса или интерфейса, и при несоответствии выбрасывает `InvalidContainerValueException`. Методы DI, такие как `make()` и `call()`, доступны через свойство `container`. Подробнее в [справочнике фабрики контейнера](../api/container.md#containerfactory).
 
 Этот пример дополняет [быстрый старт из README](../../../README.ru.md#быстрый-старт) явной фабрикой и конфигурацией приложения. Сохраните его как `configured-greeting.php` рядом с `composer.json` приложения и запустите `php configured-greeting.php`.
 

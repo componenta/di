@@ -49,8 +49,11 @@ foreach ([300, 600, 1200, 2400] as $size) {
             $started = hrtime(true);
             $container = $factory->create($config, $definitions)->container;
             $samples[] = hrtime(true) - $started;
-            if ($container->get('alias.0') !== $container->get('alias.' . ($size - 1))) {
-                throw new RuntimeException('The aliases must resolve to the same shared entry.');
+            $first = $container->get('alias.0');
+            $last = $container->get('alias.' . ($size - 1));
+            $expected = str_starts_with($case, 'chain/') ? $first === $value : $first instanceof BenchmarkInvokable;
+            if ($first !== $last || !$expected) {
+                throw new RuntimeException('The aliases must resolve to the expected shared entry for ' . $case . '.');
             }
             unset($container);
         }

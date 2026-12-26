@@ -92,11 +92,7 @@ final class ClassDefinition implements DefinitionInterface
             );
         }
 
-        $methodCalls = $this->calls;
-        $methodCalls[] = [
-            'method' => $method,
-            'params' => $params,
-        ];
+        $methodCalls = [...$this->calls, ['method' => $method, 'params' => $params]];
 
         return new self($this->value, $this->arguments, $methodCalls, $this->autowire);
     }

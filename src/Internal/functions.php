@@ -30,10 +30,9 @@ use TypeError;
  * Detach argument slots before even the first metadata autoload. Keep nested
  * references, object identity, order and the next numeric index unchanged.
  * @internal
- * @template TKey of array-key
- * @template TValue
- * @param array<TKey,TValue> $parameters
- * @return array<TKey,TValue>
+ * @template T of array<array-key,mixed>
+ * @param T $parameters
+ * @return T
  */
 function snapshot_argument_slots(array $parameters): array
 {
@@ -43,7 +42,9 @@ function snapshot_argument_slots(array $parameters): array
             $referenced[$key] = $value;
         }
     }
-    return $referenced === [] ? $parameters : array_replace($parameters, $referenced);
+    /** @var T $snapshot */
+    $snapshot = $referenced === [] ? $parameters : array_replace($parameters, $referenced);
+    return $snapshot;
 }
 
 /**
@@ -109,14 +110,14 @@ function require_public_callable(callable $callable): mixed
  * @param array<array-key, mixed> $callback
  * @return callable
  */
-function require_lazy_callback(array $callback, string $role, bool $retainReceiver = false): mixed
+function require_lazy_callback(array $callback, string $role): mixed
 {
     if (is_qualified_method_pair($callback)) {
         // Capture once. Native allocation would validate the qualified array
         // again, and a userland adapter would try to invoke a literal method name.
         $receiver = $callback[0];
         $selected = try_capture_qualified_callable($callback, deferAbstractDispatch: false);
-        if ($retainReceiver && is_object($receiver) && $selected !== null) {
+        if (is_object($receiver) && $selected !== null) {
             // @phpstan-ignore closure.unusedUse (Keep the receiver alive until native initialization even for static methods.)
             return static function (object $entry) use ($selected, $receiver): mixed {
                 // Native initialization passes the instance by value, even to a reference parameter.

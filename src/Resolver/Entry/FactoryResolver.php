@@ -19,13 +19,13 @@ use Componenta\DI\Internal\Resolver\Entry\ConfiguredFactoryDefinition;
 use Componenta\DI\Internal\Resolver\Entry\FactorySpecificationValidator;
 use Componenta\DI\Internal\Resolver\Entry\PreparedClassDefinition;
 use Componenta\DI\Internal\Resolver\Entry\PreparedFactoryDefinition;
+use Componenta\DI\Internal\Resolver\Parameter\ParameterContextAccess;
 use Componenta\DI\Internal\Resolver\Parameter\ParameterResolutionBoundary;
 use Componenta\DI\Internal\Resolver\Parameter\Request\MappedRequestContext;
 use Componenta\DI\Internal\Resolver\Parameter\Request\MappedRequestParameterSourceGuard;
 use Componenta\DI\LazyServiceFactoryInterface;
 use Componenta\DI\ProxyFactoryInterface;
 use Componenta\DI\Resolver\Parameter\AutowireByTypeResolver;
-use Componenta\DI\Resolver\Parameter\ParameterResolutionContext;
 use Componenta\DI\Resolver\Target\ParameterTargetFactory;
 use Psr\Container\ContainerInterface;
 use ReflectionClass;
@@ -155,7 +155,9 @@ final class FactoryResolver implements DefinitionResolverInterface
     private function arguments(?ReflectionMethod $method, array $configured, array $runtime, bool $autowire): array
     {
         $arguments = [];
-        $context = $autowire ? new ParameterResolutionContext(array_replace($configured, $runtime)) : null;
+        [$context, $recordResolved] = $autowire
+            ? ParameterContextAccess::begin(array_replace($configured, $runtime), [])
+            : [null, null];
         $parameters = $method?->getParameters() ?? [];
         foreach ($parameters as $parameter) {
             if ($parameter->isVariadic()) {
@@ -176,6 +178,9 @@ final class FactoryResolver implements DefinitionResolverInterface
                 if ($resolved !== null) {
                     $arguments[$name] = $resolved[1];
                 }
+            }
+            if ($recordResolved !== null && array_key_exists($name, $arguments)) {
+                $recordResolved($position, $arguments[$name]);
             }
             unset($configured[$name], $configured[$position], $runtime[$name], $runtime[$position]);
         }

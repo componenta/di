@@ -27,7 +27,7 @@ final readonly class ProxyFactory implements ProxyFactoryInterface
         // PHP's callable parameter. Own array slots before it can autoload.
         if (is_array($initializer)) {
             /** @var callable(T):void $initializer */
-            $initializer = require_lazy_callback($initializer, 'Lazy initializer', retainReceiver: true);
+            $initializer = require_lazy_callback($initializer, 'Lazy initializer');
         }
 
         try {
@@ -52,7 +52,7 @@ final readonly class ProxyFactory implements ProxyFactoryInterface
     {
         if (is_array($factory)) {
             /** @var callable(TProxy):object $factory */
-            $factory = require_lazy_callback($factory, 'Proxy factory', retainReceiver: true);
+            $factory = require_lazy_callback($factory, 'Proxy factory');
         }
 
         try {
