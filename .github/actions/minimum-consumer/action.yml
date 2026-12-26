@@ -11,7 +11,7 @@ runs:
         printf '%s  %s\n' '04f8b003da4e3a2459056591fbfebd02b4dc3e5adeb158616b90cf55a65113ec' "$RUNNER_TEMP/di-composer.phar" | sha256sum --check
         consumer_workspace="$(mktemp -d "$RUNNER_TEMP/di-minimum-consumer.XXXXXX")"
         mkdir "$consumer_workspace/package" "$consumer_workspace/consumer"
-        git archive HEAD | tar -x -C "$consumer_workspace/package"
+        git -c "safe.directory=$GITHUB_WORKSPACE" archive HEAD | tar -x -C "$consumer_workspace/package"
         cat > "$consumer_workspace/consumer/composer.json" <<'JSON'
         {
           "require": {"componenta/di": "*@dev"},
